@@ -242,11 +242,13 @@ pnpm probe                        # 全量实测
 改完定义后跑 `pnpm validate` 确认 schema 合法，**再跑 `pnpm sync:patch` 把定义同步进
 `cordis.plugin.patch.yml` 的生成区块**（忘了这一步，装上去的还是旧定义；
 `pnpm test:patch` 会拦住这种漂移）。**不要凭模型名推测档位**——
-哪些模型接受 `none`（能关闭思考）、哪些不接受、哪些根本不返回分离思考，全是实测结论
-（`MiniCPM5-2B` 的 `reasoningEfforts: false` 即表示非推理模型）。
-连同一厂商、名字相近的模型也不能互推：`MiniCPM-V-4.7-35B-A3B` 与
-`MiniCPM-V-4.7-1B` 都只接受 `low/medium/high`，而同系的 `MiniCPM5-2B` 接受三档
-却不返回分离思考。
+哪些模型接受 `none`（能关闭思考）、哪些不接受、哪些根本不返回分离思考，全是实测结论。
+连同一厂商、名字相近的模型也不能互推：`MiniCPM-V-4.7-1B` 只接受 `low/medium/high`，
+而 `MiniCPM-V-4.7-35B-A3B` 与 `MiniCPM5-2B` 接受全档；`Qwen3.8-27B` 只认
+`none/low/medium/xhigh`，`Qwen3.8-Flash-Next` 与 `Qwen4-35B-A3B` 却接受全档；
+新增的 `Hy4-flash` 拒绝 `minimal` 与 `low`。**档位会随上游部署变化**——
+`MiniCPM5-2B` 曾实测不返回分离思考（据此声明为非推理模型），
+2026-12-15 复测已能返回，于是恢复全档声明。
 
 只有 `200` 是「接受」，`400`/`422` 是「拒绝」。**`429` 与 `5xx` 都不是档位结论**——
 前者是限流，后者是上游偶发故障（`504` 被包装成 `500`）。`probe-efforts.mjs` 会自动重测
