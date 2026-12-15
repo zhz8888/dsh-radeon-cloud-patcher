@@ -9,7 +9,7 @@
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import {
   PROVIDER_KEY,
   TARGET_ENTRY_ID,
@@ -18,6 +18,7 @@ import {
   otherProviderRoutes,
   readTargetProviders,
 } from '../src/merge.js'
+import { loadYaml } from '../src/yaml.js'
 
 /** 本测试文件所在目录。 */
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -30,36 +31,14 @@ function parseOurProfile(text) {
   return parseYaml(text)
 }
 
-/** 由下方动态注入的 YAML 解析函数。 */
-let parseYaml = () => {
-  throw new Error('YAML 解析器未注入')
-}
-
-/** 候选的 yaml 解析器位置。
+/** YAML 解析函数：直接复用 src/yaml.js 的定位规则。
  *
- * 与 src/yaml.js 用同一套规则：先用 DSH_MODULES，再退到 macOS 桌面版的应用包路径。
- * 这里曾经只写死应用包路径，于是 Windows 上无论怎么设 DSH_MODULES 都解析不到，
- * `pnpm test` 直接 ERR_MODULE_NOT_FOUND。
+ * 以前这里自己维护了一份候选清单，只认 DSH_MODULES 与 macOS 应用包路径，
+ * 漏掉了 src/yaml.js 的「先按包名解析 yaml」这一条——于是本机 node_modules
+ * 里明明有 yaml，不设 DSH_MODULES 时 `pnpm test` 仍会在这一步抛错。
+ * 两处各写一套规则迟早会再次漂移，故改为共用同一个入口。
  */
-const YAML_CANDIDATES = [
-  process.env.DSH_MODULES
-    ? pathToFileURL(path.join(process.env.DSH_MODULES, 'yaml', 'dist', 'index.js')).href
-    : undefined,
-  pathToFileURL('/Applications/DSH Desktop.app/Contents/Resources/app/node_modules/yaml/dist/index.js').href,
-].filter(Boolean)
-
-/** 依次尝试候选位置，载入 DSH 应用包内的 yaml 模块并注入解析函数。 */
-async function loadYaml() {
-  for (const url of YAML_CANDIDATES) {
-    try {
-      parseYaml = (await import(url)).parse
-      return
-    } catch {
-      // 换下一个候选位置
-    }
-  }
-  throw new Error('找不到 yaml 解析器：请用 DSH_MODULES 指向一个包含 yaml 的 node_modules 目录')
-}
+const parseYaml = loadYaml().parse
 
 /** 构造一份与用户环境同构的补丁条目列表。 */
 function makeEntries(providers) {
@@ -70,7 +49,6 @@ function makeEntries(providers) {
   ]
 }
 
-await loadYaml()
 const profile = parseOurProfile(OUR_PROFILE)
 
 const checks = []

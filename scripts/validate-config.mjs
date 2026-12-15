@@ -23,13 +23,34 @@ const ROOT = path.resolve(HERE, '..')
 /** 待校验的 provider 定义文件。 */
 const PROFILE_FILE = path.join(ROOT, 'provider', 'radeon-cloud.yml')
 
-// DSH 桌面版应用包内的 node_modules 绝对路径。脚本运行在仓库中而非 DSH 的
-// 依赖树内，无法按包名解析，因此直接按绝对路径构造 file URL 导入。
-const DSH_MODULES = process.env.DSH_MODULES
-  ?? '/Applications/DSH Desktop.app/Contents/Resources/app/node_modules'
+/** DSH 官方包的候选 node_modules 目录，按优先级排列。
+ *
+ * 1. 环境变量 DSH_MODULES 显式指定；
+ * 2. 仓库自身的 node_modules —— pnpm install 会按 peerDependencies 装上
+ *    @deepseek-ai/* 官方包，Windows / Linux / macOS 都成立；
+ * 3. macOS 桌面版应用包路径，作为兜底。
+ *
+ * 曾经这里只认 DSH_MODULES 与 macOS 路径，于是 Windows 上不设环境变量时
+ * `pnpm validate` 直接报「找不到 llm-pi-ai 的 Config schema」。
+ */
+const DSH_MODULE_CANDIDATES = [
+  process.env.DSH_MODULES,
+  path.join(ROOT, 'node_modules'),
+  '/Applications/DSH Desktop.app/Contents/Resources/app/node_modules',
+].filter(Boolean)
 
-/** 按 DSH 应用包内的路径导入一个模块。 */
-const loadFromDsh = (spec) => import(pathToFileURL(path.join(DSH_MODULES, spec)).href)
+/** 依次尝试候选目录导入模块，返回第一个成功的。 */
+async function loadFromDsh(spec) {
+  let lastError
+  for (const dir of DSH_MODULE_CANDIDATES) {
+    try {
+      return await import(pathToFileURL(path.join(dir, spec)).href)
+    } catch (err) {
+      lastError = err
+    }
+  }
+  throw lastError
+}
 
 /** 待校验的 provider 定义。 */
 const profile = loadProfile(PROFILE_FILE)
@@ -48,7 +69,8 @@ try {
   ;({ Config } = await loadFromDsh('@deepseek-ai/dsh-llm-pi-ai/lib/index.js'))
 } catch {
   console.error('✗ 找不到 llm-pi-ai 的 Config schema。')
-  console.error(`   请确认 ${DSH_MODULES} 存在，或用环境变量 DSH_MODULES 指向它。`)
+  console.error('   请先在仓库执行 pnpm install（peerDependencies 会装上官方包），')
+  console.error('   或用环境变量 DSH_MODULES 指向包含 @deepseek-ai/dsh-llm-pi-ai 的 node_modules 目录。')
   process.exit(1)
 }
 
