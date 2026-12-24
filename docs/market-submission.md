@@ -85,14 +85,15 @@ launcher 按这个路径读取，因此补丁文件叫什么名字都能装。
 这两条不在贡献指南里，但直接决定插件能不能装。**判定机制的代码依据写在
 [`AGENTS.md`](../AGENTS.md) 的「版本闸门」一节**，这里只留投稿侧要照做的结论。
 
-### 一、版本闸门只读 `peerDependencies`，不读 `engines.dsh`
+### 一、版本闸门优先读 `engines.dsh`，没有它才回退 peer
 
-- `@deepseek-ai/*` 官方包必须写进 `peerDependencies`——装不装得上由它判定。
-  `engines.dsh` 与 `dsh.compatibility` 只是给人看的声明，但三处要保持一致
-  （本仓库由 `pnpm test:manifest` 断言）。
-- 判定只看 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*`；`@deepseek-ai/cordis` 会被跳过，
-  但它仍要写在 `peerDependencies` 里（插件运行时确实 import 它），范围同样只取下界
-  `>=4.0.2`——写死上界会在 cordis 升大版本时把用户的安装卡住。
+- DSH 的安装闸门先看 `engines.dsh`：存在时它单独决定，`peerDependencies` 被忽略；
+  没有 `engines.dsh` 时才逐个检查 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*` 的 `peerDependencies`。
+  本包同时写三处声明（`engines.dsh`、`peerDependencies`、`dsh.compatibility.dsh`），
+  由 `pnpm test:manifest` 断言逐字一致。
+- `@deepseek-ai/*` 官方包必须写进 `peerDependencies`；`@deepseek-ai/cordis` 不属于 dsh 范围、
+  不参与闸门判定，但它仍是 pnpm 的 peer（源码只在 JSDoc 类型注释里引用它，没有运行时
+  import），范围同样只取下界 `>=4.0.2`——写死上界会在 cordis 升大版本时把用户的安装卡住。
 - 不匹配是**硬拒装**（`rejected(preflight, "nothing was installed")`），一个包都不装，
   所以别声明自己都满足不了的范围。
 
@@ -133,7 +134,7 @@ npm config set @zhz8888:registry https://registry.npmjs.org
 **① 发布前自查**（仓库根目录）：
 
 ```bash
-pnpm test && pnpm validate   # 171 项检查 + 用 llm-pi-ai 真实 schema 校验定义
+pnpm test && pnpm validate   # 全量离线测试 + 用 llm-pi-ai 真实 schema 校验定义
 pnpm test:manifest           # 三处 DSH 版本声明一致、files 白名单覆盖所有清单指向的文件
 npm pack --dry-run --registry https://registry.npmjs.org   # 打印真会传上去的文件清单
 ```

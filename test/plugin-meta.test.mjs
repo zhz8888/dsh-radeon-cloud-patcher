@@ -177,7 +177,7 @@ const resolveText = (text, locale) => {
 
 /** 插件页实际显示的标题（按 DSH 的规则算出来）。 */
 const title = localizedText(titles, manifest.name)
-/** DSH 内置语言，见 dsh-client-locale 的 LOCALE_IDS。 */
+/** 本插件提供 locale 文件的语言（DSH 的基线语言，见 dsh-client-locale 的 LOCALE_IDS）。 */
 const LOCALES = ['zh', 'en']
 for (const locale of LOCALES) {
   const shown = resolveText(title, locale)

@@ -1,17 +1,17 @@
 /**
  * 客户端补丁：把「设置 → 模型」里本插件那一行的「自定义」标签藏掉。
  *
- * 为什么需要它：dsh-llm-pi-ai 对「不在内置模型目录中的 provider」硬编码
- * `declared: !catalog.has(provider)`，而 dsh-client-ui-settings-models 只看到这个
+ * 为什么需要它：dsh-llm-pi-ai 的 directoryEntries 对「不在内置模型目录中的 provider」
+ * 标 `declared: installed === void 0`，而 dsh-client-ui-settings-models 只看到这个
  * 标记就渲染「自定义」标签。本插件的 provider 必然落在这一支，配置层面无从去掉。
  *
- * 做法是纯 CSS，不碰 DSH 的任何模块、不做 DOM 写入：
+ * 做法是纯 CSS，不碰 DSH 的任何模块，只向 document.head 注入一个 style 元素：
  *
  *   li:has(button[aria-label*="(radeon-cloud)"]) span[class*="rowTag"] { display: none }
  *
- * 判据取自 DSH 自己拼的 aria-label（`编辑 Radeon Cloud (radeon-cloud)`）——它与
- * 界面语言无关，只随 provider 路由名变化；`rowTag` 是 CSS Modules 源类名，会以
- * 片段形式保留在哈希类名里。
+ * 判据取自 DSH 自己拼的 aria-label（`编辑 Radeon Cloud (radeon-cloud)`）的
+ * `(radeon-cloud)` 后缀——动词前缀随界面语言变化，括号里的 provider 路由名不变；
+ * `rowTag` 是 CSS Modules 源类名，会以片段形式保留在哈希类名里。
  *
  * 代价说清楚：这依赖 DSH 的 DOM 结构与类名片段。DSH 改版后它会静默失效——
  * 标签重新出现，但功能不受影响；本行「删除」按钮则根本不由本补丁负责，

@@ -2,10 +2,10 @@
 /**
  * 逐模型探测 Radeon Cloud 实际接受哪些 reasoning_effort 档位。
  *
- * 必要性：模型目录接口返回的 supported_parameters 字段里并不包含
- * reasoning_effort，因此无法从目录推断某模型支持哪些档位；而各模型支持的
- * 档位互不相同，传入不受支持的档位会被拒绝（400 或 422）而非降级忽略。
- * 档位只能靠实际请求逐个试探得出。
+ * 必要性：模型目录接口的 supported_parameters 虽列出了 reasoning_effort 这个
+ * 字段名，却不给可接受的取值（providers[0].reasoningEfforts 也只有个别模型有且
+ * 实测不符），因此无法从目录推断某模型支持哪些档位；而各模型支持的档位互不相同，
+ * 传入不受支持的档位会被拒绝（400 或 422）而非降级忽略。档位只能靠实际请求逐个试探得出。
  *
  * 探测手法：对每个「模型 × 档位」组合发一次 max_tokens 为 1 的极小请求，
  * 只看 HTTP 状态码，200 即视为接受，不关心回复内容；这样单次探测的产出
@@ -29,7 +29,7 @@ const execFileAsync = promisify(execFile)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 /** 发起请求的助手脚本。
  *
- * Windows 上没有 bash，改用同目录的 PowerShell 7 版本：两个脚本遵守同一份
+ * Windows 上固定用同目录的 PowerShell 7 版本：两个脚本遵守同一份
  * 输出契约（响应体走 stdout，状态码走 stderr 的 ---HTTP <code>--- 标记），
  * 所以上面对 stderr 的解析逻辑不用分平台。
  */
@@ -158,8 +158,9 @@ const catalog = await new Promise((resolve, reject) => {
     .catch(reject)
 })
 
-// 目录里混有非对话模型：MinerU2.5-Pro 走独立的 /v1/ocr 端点，
-// 其 context_length 为 0、tools 为 false。用这两个字段把这类条目筛掉。
+// 目录里混有非对话模型（如输出模态为 decision / embedding 的 Clef、d3、d3-flash、
+// Qwen3-Embedding-8B）：它们的 context_length 为 0，用 context_length 与
+// providers[0].tools 这两个字段把这类条目筛掉。
 /** 待探测的模型 id 列表。 */
 const models = catalog
   .filter((m) => (m.providers?.[0]?.tools ?? false) && (m.context_length ?? 0) > 0)

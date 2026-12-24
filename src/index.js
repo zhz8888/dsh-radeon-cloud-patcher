@@ -10,9 +10,9 @@
  *      （cordis.plugin.patch.yml 的生成区块，真源是 provider/radeon-cloud.yml）。
  *      这样设置页永远不会渲染「删除」按钮——它的判据要求该 provider 路径只出现在
  *      用户层——而卸载插件就等于删除供应商，profile 里不留副本；
- *   3. 版本闸门：peerDependencies 里的 @deepseek-ai/dsh-* 范围声明目标 DSH 版本，
- *      DSH 安装器据此比对运行时版本，不匹配则直接拒绝安装
- *      （engines.dsh 与 dsh.compatibility 是同样的声明，但闸门判定只读 peer）；
+ *   3. 版本闸门：engines.dsh 声明目标 DSH 版本，DSH 安装器优先读它——有 engines.dsh
+ *      时 peerDependencies 被忽略，没有时才回退到 @deepseek-ai/dsh-* 的 peer 范围；
+ *      不匹配则直接拒绝安装（dsh.compatibility 是投稿声明，不参与判定）；
  *   4. 看护：启动时校验定义（结构 + llm-pi-ai 的真实 schema），并判定之后各层
  *      有没有把插件层的定义盖掉、或者用户自己声明了一份同 id 的 provider。
  *      任一情况都让插件启动失败并给出可执行的处置，而不是让 provider 无声消失。
@@ -91,8 +91,8 @@ function remediation(problems) {
     '',
     '若上面是「未定义或已改名」一类的问题，说明本插件依赖的 llm-pi-ai 配置字段',
     '在当前 DSH 版本中已不存在或不叫这个名字。此时思考档位会静默失效，',
-    '请核对目标 DSH 版本是否落在 package.json 的 peerDependencies 声明范围内',
-    '（engines.dsh 是同样的声明，但 DSH 的安装闸门只读 peerDependencies）。',
+    '请核对目标 DSH 版本是否落在 package.json 的 engines.dsh 声明范围内',
+    '（没有 engines.dsh 时 DSH 才回退看 @deepseek-ai/dsh-* 的 peerDependencies）。',
     '',
     'provider 定义由本插件自带的补丁层提供，真源是 provider/radeon-cloud.yml。',
     '改完真源后请执行 pnpm sync:patch 把定义同步进 cordis.plugin.patch.yml。',

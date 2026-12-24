@@ -8,10 +8,10 @@
  *   - 本模块校验的是**本项目自己的定义**是否符合已知形状：必填项是否齐全、
  *     类型是否正确、模型条目是否可用、思考档位声明是否自洽。
  *   - 它**不能**发现上游 llm-pi-ai 把某个字段改了名。判断某字段在当前 DSH
- *     版本里是否仍然有效，需要用 llm-pi-ai 真实的 schema 校验，那只能在
- *     能解析 DSH 应用包的进程里做——即 `pnpm validate`（脚本在插件之外，
- *     按应用包绝对路径加载真实 schema）。插件运行在 DSH 内部，而 DSH 的包在
- *     profile 的 node_modules 里不可解析，因此运行时拿不到那个 schema。
+ *     版本里是否仍然有效，需要用 llm-pi-ai 真实的 schema 校验。插件运行时也会
+ *     尝试加载这份 schema（拿不到时只告警），独立完整的校验用 `pnpm validate`——
+ *     脚本在插件之外，依次尝试 DSH_MODULES、仓库 node_modules 与 macOS 桌面版
+ *     应用包路径。
  *
  * 两道校验的分工：本模块守「写对」，pnpm validate 守「仍然有效」。
  */
@@ -129,11 +129,11 @@ export function validateProfile(profile) {
     && (profile.compat === null || typeof profile.compat !== 'object' || Array.isArray(profile.compat))) {
     out.push({ field: 'compat', message: '必须是对象' })
   }
-  // 关掉 developer 角色是这套配置能工作的前提，缺失时多模型会直接返回 400。
+  // 关掉 developer 角色是这套配置能工作的前提：2026-12-24 复测 13 个模型里只剩 Qwen3.8-27B 仍拒绝（400），缺这个开关那个模型一被选中就会报错。
   if (profile.compat?.supportsDeveloperRole !== false) {
     out.push({
       field: 'compat.supportsDeveloperRole',
-      message: '必须显式设为 false，多数模型拒绝 developer 角色',
+      message: '必须显式设为 false，仍有模型（Qwen3.8-27B）拒绝 developer 角色',
     })
   }
   return out

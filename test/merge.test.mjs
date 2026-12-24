@@ -25,19 +25,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 /** 本项目的 provider 定义，作为合并的「期望值」。 */
 const OUR_PROFILE = readFileSync(path.join(HERE, '..', 'provider', 'radeon-cloud.yml'), 'utf8')
 
-/** 用最小的 YAML 解析器取出本项目定义的内容；避免为测试引入依赖。 */
+/** 取出本项目定义的内容（纯 YAML 映射）。 */
 function parseOurProfile(text) {
-  // 该文件是纯 YAML 映射，借助 DSH 应用包内的 yaml 解析器读取。
   return parseYaml(text)
 }
 
-/** YAML 解析函数：直接复用 src/yaml.js 的定位规则。
- *
- * 以前这里自己维护了一份候选清单，只认 DSH_MODULES 与 macOS 应用包路径，
- * 漏掉了 src/yaml.js 的「先按包名解析 yaml」这一条——于是本机 node_modules
- * 里明明有 yaml，不设 DSH_MODULES 时 `pnpm test` 仍会在这一步抛错。
- * 两处各写一套规则迟早会再次漂移，故改为共用同一个入口。
- */
+/** YAML 解析函数：直接复用 src/yaml.js 的 loadYaml()（候选路径以那里为准）。 */
 const parseYaml = loadYaml().parse
 
 /** 构造一份与用户环境同构的补丁条目列表。 */

@@ -49,7 +49,7 @@ dsh plugin --profile <profile> add @zhz8888/dsh-radeon-cloud-patcher@<版本>
 
 ### 版本闸门
 
-DSH 兼容范围 **`>=0.3.0-rc.1`，只有下界、没有上界**，三处声明逐字一致（`peerDependencies`、`engines.dsh`、`dsh.compatibility.dsh`）。DSH 安装器读的是 `peerDependencies`：运行时版本低于下界会被**直接拒绝安装**，不会出现「装上了但功能失效」。上界不写，意味着 DSH 升大版本不必重发插件，代价是失去「未来版本被挡住」这层保护——由插件启动时的响亮失败兜底。
+DSH 兼容范围 **`>=0.3.0-rc.1`，只有下界、没有上界**，三处声明逐字一致（`peerDependencies`、`engines.dsh`、`dsh.compatibility.dsh`）。DSH 的安装闸门优先读 `engines.dsh`：有它时单独决定、忽略 `peerDependencies`；没有它时才回退检查 `@deepseek-ai/dsh` / `@deepseek-ai/dsh-*` 的 peer 范围。运行时版本低于下界会被**直接拒绝安装**，不会出现「装上了但功能失效」。上界不写，意味着 DSH 升大版本不必重发插件，代价是失去「未来版本被挡住」这层保护——由插件启动时的响亮失败兜底。
 
 > 预发布细节：`>=0.3.0-rc.1` 只覆盖 `0.3.0` 这一元组的预发布，`0.3.1-alpha.1` 这类新元组的预发布会卡在 pnpm 那一步（DSH 闸门带 `includePrerelease`，会放行）。真遇到时给该元组补一条范围分支，或加 `--config.strict-peer-dependencies=false`。
 
@@ -59,8 +59,8 @@ DSH 兼容范围 **`>=0.3.0-rc.1`，只有下界、没有上界**，三处声明
 
 密钥从 [AMD Radeon Cloud 文档](https://amd-aim.github.io/radeon-cloud-docs/) 的入口申请（本项目只覆盖 Public Free Model APIs 共享端点）。
 
-- **设置页（推荐）**：「设置 → 模型」→ Radeon Cloud →「编辑」→ 粘贴 `rc-…` →「保存」。密钥写进本机凭据存储 `~/.dsh/.credentials.yaml` 的 `RADEON_CLOUD_API_KEY` 条目，明文不落配置文件、界面不回显。仓库脚本读的是同一个条目。
-- **环境变量**（不落盘，适合临时试用与 CI）：`RADEON_CLOUD_API_KEY=rc-你的密钥 dsh --profile <profile>`。凭据服务按「进程环境 → 凭据存储 → `.env` → `$DSH_HOME/.env`」依次查找，环境变量优先级最高。
+- **设置页（推荐）**：「设置 → 模型」→ Radeon Cloud →「编辑」→ 粘贴 `rc-…` →「保存」。密钥写进本机凭据存储 `~/.dsh/.credentials.yaml` 的 `RADEON_CLOUD_API_KEY` 条目（私有明文文件，仅当前 OS 用户可读），不写进 DSH 配置文件、界面不回显。仓库脚本读的是同一个条目。
+- **环境变量**（不落盘，适合临时试用与 CI）：`RADEON_CLOUD_API_KEY=rc-你的密钥 dsh --profile <profile>`。凭据服务按「凭据存储 → 启动环境 → 项目 `.env` → `$DSH_HOME/.env`」依次查找——凭据存储里已有同名条目时以它为准（会盖住导出的环境变量）；没有存储条目时，环境变量才生效。
 
 > **插件运行时**读的是 `RADEON_CLOUD_API_KEY`（定义里的 `apiKeyEnv`），**仓库脚本**用的是 `RADEON_API_KEY`，两者互不影响。
 
@@ -118,7 +118,7 @@ dsh plugin --profile <profile> remove @zhz8888/dsh-radeon-cloud-patcher      # �
 
 `off` 表示发送 `reasoning_effort: "none"` 关闭思考；**不传档位时仍会思考**（AMD 服务端行为）。档位表与厂商、模型名的相近程度无关：同为 Qwen 系，`Qwen3.8-27B` 只认 `none/low/medium/xhigh`，`Qwen3.8-Flash-Next` 与 `Qwen4-35B-A3B` 却接受全档；`Hy4.1-flash` 拒绝 `minimal` 与 `low`，而 `Muse-Glimmer-1.5-30B` 接受全档——**只能逐个实测**。
 
-> 档位表不在 API 里（`GET /v1/models` 的 `providers[0].reasoningEfforts` 字段不可信：只给 `Muse-Glimmer-1.5-30B` 列了 4 档，实测却七档全收），只能实测；模型上下架会让此表过期，用 `pnpm probe` 复测后再更新 `provider/radeon-cloud.yml`。目录里的 `Clef`、`d3`、`d3-flash` 与 `Qwen3-Embedding-8B` 未收录——前三者的输出模态是 `decision`、上下文为 0，后者输出 `embedding`、上下文为 0，都不是对话模型。
+> 档位表不能从 API 可靠推断（`GET /v1/models` 的 `providers[0].reasoningEfforts` 字段不可信：只给 `Muse-Glimmer-1.5-30B` 列了 4 档，实测却七档全收），只能实测；模型上下架会让此表过期，用 `pnpm probe` 复测后再更新 `provider/radeon-cloud.yml`。目录里的 `Clef`、`d3`、`d3-flash` 与 `Qwen3-Embedding-8B` 未收录——前三者的输出模态是 `decision`、上下文为 0，后者输出 `embedding`、上下文为 0，都不是对话模型。
 
 ## 已知限制
 
@@ -167,10 +167,10 @@ pnpm install:profile       # 写入（自动备份，冲突时拒绝覆盖，--f
 
 ## 开发
 
-零运行时依赖，源码只用 Node 内置模块；测试为自研 runner，无测试框架。运行 `scripts/` 与 `test/` 需要 Node `>=22`；`pnpm validate` 需本机有可用的 DSH 安装（macOS 下按桌面版应用包路径加载 schema，可用 `DSH_MODULES` 覆盖）。要用 PowerShell 版助手或 `pnpm test:ps1` 的行为层，另需 PowerShell 7（`pwsh`）。
+零运行时依赖（`package.json` 无 `dependencies`），源码的静态导入只用 Node 内置模块（运行时按需加载宿主提供的 schema 与 yaml）；测试为自研 runner，无测试框架。运行 `scripts/` 与 `test/` 需要 Node `>=22`；`pnpm validate` 依次从 `DSH_MODULES`、仓库 `node_modules`（`pnpm install` 已装好 `@deepseek-ai/dsh-llm-pi-ai`）和 macOS 桌面版应用包路径加载真实 schema。要用 PowerShell 版助手或 `pnpm test:ps1` 的行为层，另需 PowerShell 7（`pwsh`）。
 
 ```bash
-pnpm test                 # 全量离线测试（清单不变式 / 插件元信息 / 合并语义 / 所有权判定 / 启动看护 / 补丁一致性 / 思考取回）
+pnpm test                 # 全量离线测试（清单不变式 / 插件元信息 / 合并语义 / 文本级合并 / 所有权判定 / 启动看护 / 补丁一致性 / 客户端补丁 / PowerShell 对等性 / 思考取回）
 pnpm validate             # 用 llm-pi-ai 真实 schema 校验 provider 定义——升级 DSH 后必跑
 pnpm sync:patch           # 改完 provider/radeon-cloud.yml 后同步进补丁，否则定义漂移
 pnpm probe --only <模型>  # 重新实测思考档位

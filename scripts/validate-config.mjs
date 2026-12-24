@@ -2,8 +2,8 @@
 /**
  * 用 llm-pi-ai 真实的 Config schema 校验 provider 定义。
  *
- * 这是「字段在当前 DSH 版本里是否仍然有效」的那道校验——插件运行时拿不到这个
- * schema（DSH 的包在 profile 的 node_modules 里不可解析），所以只能在这里做。
+ * 这是「字段在当前 DSH 版本里是否仍然有效」的那道校验——插件运行时也会尝试
+ * 加载同一份 schema（拿不到时只告警），完整校验在这里做。
  * 建议接入 CI，或在升级 DSH 之后手工跑一次。
  *
  * 除了 schema 判定，还会跑一遍本项目自带的结构校验，并把每个模型声明的思考
@@ -103,6 +103,6 @@ for (const m of profile.models) {
 }
 
 if (profile.compat?.supportsDeveloperRole !== false) {
-  console.error('\n⚠ compat.supportsDeveloperRole 未设为 false —— 多数模型会返回 400')
+  console.error('\n⚠ compat.supportsDeveloperRole 未设为 false —— 仍有模型（Qwen3.8-27B）会返回 400')
   process.exit(1)
 }

@@ -9,9 +9,9 @@
 #    就等于删除供应商，因为 profile 里没有任何副本。
 #
 #    DSH 的非 insert 补丁是整体替换而不是合并：本段 config 会替换掉它
-#    之前所有层给 llm-pi-ai 的 config。实测 @deepseek-ai/dsh-base 与
-#    @deepseek-ai/dsh-web-app 给 llm-pi-ai 的 config 是空的，因此不会丢
-#    东西；而 profile 自己的 cordis.patch.yml 排在所有 bundle 层之后，
+#    之前所有层给 llm-pi-ai 的 config。实测 @deepseek-ai/dsh-base 只挂载
+#    llm-pi-ai 行、不带 config，@deepseek-ai/dsh-web-app 里没有这一行，
+#    因此不会丢东西；而 profile 自己的 cordis.patch.yml 排在所有 bundle 层之后，
 #    用户一旦在那里写过 llm-pi-ai 的 config，本段就会被整份盖掉。
 #    src/index.js 在启动时静态检查这种情况，响亮失败并给出处置命令，
 #    而不是让 provider 无声消失。
@@ -19,7 +19,7 @@
 # 2. 插入本插件自己那一行：启动校验、所有权与 id 冲突检测。
 #
 # `id` 是本条目在 profile 里的唯一键，按 DSH 现有惯例取不带作用域的短名
-# （对照 llm-pi-ai、llm-commandcode），它不承担包名职责。
+# （对照 llm-pi-ai、llm-deepseek），它不承担包名职责。
 #
 # `name` 则必须是 profile node_modules 里的完整包标识符；pnpm 按真实
 # （scoped）名链接，裸写包名会解析失败。必须加引号——YAML 中以 @ 开头的
@@ -32,7 +32,7 @@
         # >>> 生成区块：provider/radeon-cloud.yml 的副本，由 scripts/sync-bundle-patch.mjs 维护
         # Radeon Cloud provider 定义 —— 本项目的唯一真源。
         #
-        # 插件安装与手工安装两条路径都从这里取值，因此不存在第二份副本。
+        # 本文件是唯一真源：插件安装读的 cordis.plugin.patch.yml 生成区块由 pnpm sync:patch 从这里渲染（test/patch-sync.test.mjs 断言一致）；手工安装（scripts/apply-to-profile.mjs）直接读本文件。
         # 本文件只描述 providers.radeon-cloud 这一个键，不含 llm-pi-ai 的其余内容，
         # 因此写入时只新增或覆盖 radeon-cloud 这一个键，用户自行添加的其它 provider 不受影响。
         #

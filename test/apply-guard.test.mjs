@@ -6,8 +6,9 @@
  * ——干净生效、被设置页物化的副本、被 profile 配置整份盖掉、以及用户自己维护了
  * 一份同 id 定义（需求里的「id 冲突 → 启动失败并说明原因」）。
  *
- * 补丁文件写在临时目录里，不碰本机 profile；apply 拿不到 DSH 的 schema 时会
- * 告警后继续（那正是它在真实环境里解析不到 llm-pi-ai 时的降级路径）。
+ * 补丁文件写在临时目录里，不碰本机 profile；本机 node_modules 能解析到 llm-pi-ai 的
+ * schema 时走真实 schema 校验（下面的断言会确认没有降级为只做结构校验），
+ * 解析不到时才告警后继续。
  *
  * 用法: node test/apply-guard.test.mjs
  */

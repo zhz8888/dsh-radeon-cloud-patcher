@@ -18,7 +18,7 @@ const OURS = {
   baseURL: 'https://developer.amd.com.cn/radeon/api/v1',
   displayName: 'Radeon Cloud',
   reasoning: 'medium',
-  compat: { supportsDeveloperReasoning: false, maxTokensField: 'max_tokens' },
+  compat: { supportsDeveloperRole: false, maxTokensField: 'max_tokens' },
   models: [
     { id: 'DeepSeek-V4.1-Flash', name: 'DeepSeek-V4.1-Flash', input: ['text', 'image'] },
     { id: 'MiniCPM5-2B', name: 'MiniCPM5-2B', reasoningEfforts: false },

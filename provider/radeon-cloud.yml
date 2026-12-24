@@ -1,6 +1,6 @@
 # Radeon Cloud provider 定义 —— 本项目的唯一真源。
 #
-# 插件安装与手工安装两条路径都从这里取值，因此不存在第二份副本。
+# 本文件是唯一真源：插件安装读的 cordis.plugin.patch.yml 生成区块由 pnpm sync:patch 从这里渲染（test/patch-sync.test.mjs 断言一致）；手工安装（scripts/apply-to-profile.mjs）直接读本文件。
 # 本文件只描述 providers.radeon-cloud 这一个键，不含 llm-pi-ai 的其余内容，
 # 因此写入时只新增或覆盖 radeon-cloud 这一个键，用户自行添加的其它 provider 不受影响。
 #

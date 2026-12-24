@@ -16,23 +16,23 @@
 
 ### 零运行时依赖
 
-`package.json` 没有 `dependencies`。源码只 import Node 内置模块：
+`package.json` 没有 `dependencies`。源码的静态 import 只用 Node 内置模块：
 
 ```
-node:child_process  node:fs  node:module  node:path  node:url  node:util
+node:child_process  node:fs  node:http  node:module  node:os  node:path  node:url  node:util  node:vm
 ```
 
-`@deepseek-ai/*` 全部声明为 `peerDependencies`，由 DSH 宿主提供。**引入任何 npm 依赖前先问：这是否破坏了「零依赖、可审计、无供应链风险」这三个卖点？** 同类第三方 provider 插件的常规形态是两万行量级的宿主代码加浏览器卡片，本插件的卖点恰恰是反着来。
+运行时还会按需加载宿主提供的模块：`src/index.js` 动态 `import('@deepseek-ai/dsh-llm-pi-ai')` 取真实 schema（拿不到时只告警），`src/yaml.js` 用 `createRequire(import.meta.url)` 加载 `yaml`。`@deepseek-ai/*` 全部声明为 `peerDependencies`，由 DSH 宿主提供。**引入任何 npm 依赖前先问：这是否破坏了「零依赖、可审计、无供应链风险」这三个卖点？** 同类第三方 provider 插件的常规形态是两万行量级的宿主代码加浏览器卡片，本插件的卖点恰恰是反着来。
 
 ### 所有定位都走 import.meta.url
 
-`src/index.js`、`src/yaml.js` 与 `scripts/` 下的脚本一律用
+`src/index.js` 与 `scripts/` 下的脚本用
 
 ```js
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 ```
 
-推导自身位置，**没有任何按包名自我解析的代码**。这正是本插件能安全改包名与加作用域的原因；改动时不要引入 `require('本插件包名')` 之类的自引用。
+推导自身位置；`src/yaml.js` 用 `createRequire(import.meta.url)` 作为解析基准。**没有任何按包名自我解析的代码**。这正是本插件能安全改包名与加作用域的原因；改动时不要引入 `require('本插件包名')` 之类的自引用。
 
 ### 定义为什么必须落在补丁层
 
@@ -73,7 +73,7 @@ window.__ModuleLoader__.load({ id: '@zhz8888/dsh-radeon-cloud-patcher', factory:
 - `id` 必须等于 `package.json` 的 `name`——DSH 按包名给客户端模块建表，写错会「加载了却没注册」而失败；
 - 该文件**不是 ESM**，不要 `import` 进任何 Node 代码（测试用 `node:vm` 在桩环境里跑它）；
 - `package.json` 里 `exports["./client"]` 指向它，`dsh.client.platform` 声明为 `web`；
-- 客户端补丁不做 DOM 写入，只注入一条样式规则，判据是 DSH 自己拼的 `aria-label`（含 provider 路由名，与语言无关）。它依赖 DSH 的 DOM 结构，改版后可能静默失效——这是已知代价，写进了 README 的「归属与删除」。
+- 客户端补丁不修改 DSH 的页面节点，只向 document.head 注入一条样式规则，判据是 DSH 自己拼的 `aria-label`（含 provider 路由名，与语言无关）。它依赖 DSH 的 DOM 结构，改版后可能静默失效——这是已知代价，写进了 README 的「归属与删除」。
 
 ### 「插件」页显示名称来自包内 locale，缺了会静默回落成包名
 
@@ -86,7 +86,7 @@ title: pkg.meta?.title === void 0 ? pkg.name : resolveText(pkg.meta.title)
 
 也就是说：**读不到元信息就把整个 npm 包名原样显示出来**，全程没有任何报错。
 本插件用 `locale/en.json` + `locale/zh.json` 提供 `meta.title` / `meta.description`，
-前端再按当前语言取值（DSH 只内置 `zh` 与 `en` 两种，见 `dsh-client-locale` 的 `LOCALE_IDS`）。
+前端再按当前语言取值（`dsh-client-locale` 的 `LOCALE_IDS` 只是类型词典要求的基线 `zh`/`en`；DSH 0.3 还随包提供 ja/es/fr/de/ru/pt 等界面语言，本插件只提供 en 与 zh 两份文案）。
 
 三条硬要求，缺任何一条都会静默回落，只有肉眼能发现：
 
@@ -114,27 +114,26 @@ title: pkg.meta?.title === void 0 ? pkg.name : resolveText(pkg.meta.title)
 
 **这两个值不一样是对的，不要"顺手统一"：**
 
-- `id` 按 DSH 现有惯例取无作用域短名（对照 `llm-pi-ai`、`llm-commandcode`）。它只作唯一键，不承担包名职责。改名会让已装用户无法平滑升级。
+- `id` 按 DSH 现有惯例取无作用域短名（对照 `llm-pi-ai`、`llm-deepseek`）。它只作唯一键，不承担包名职责。改名会让已装用户无法平滑升级。
 - `name` 必须等于 profile `node_modules` 里的完整包标识符。裸写包名会解析失败，**且必须加引号**——YAML 中以 `@` 开头的标量会被当作指令符。
 
 ## 版本闸门
 
-**DSH 的安装闸门只读 `peerDependencies`，不读 `engines.dsh`。** 实测代码（`@deepseek-ai/dsh-app-boot`）：
+**DSH 的安装闸门优先读 `engines.dsh`：有它时单独决定，`peerDependencies` 被忽略；没有它时才回退检查 `@deepseek-ai/dsh` / `@deepseek-ai/dsh-*` 的 peer 范围。** 实测代码（`@deepseek-ai/dsh-app-boot` 的 `unmetRequirements`）：
 
 ```js
-if (!Object.hasOwn(fields, "peerDependencies")) return void 0;
-for (const [name, range] of Object.entries(dependencies)) {
-  if (name !== "@deepseek-ai/dsh" && !name.startsWith("@deepseek-ai/dsh-")) continue;
-  if (!semver.satisfies(runtimeVersion, requirement, { includePrerelease: true })) peers[name] = range;
+if (Object.hasOwn(engines, "dsh")) {
+  const range = engines.dsh
+  return satisfies(runtimeVersion, range) ? {} : { "engines.dsh": range }
 }
-// 不匹配 → dsh-plugin-manager: rejected(preflight, "nothing was installed")
+// 没有 engines.dsh 时，才逐个检查 @deepseek-ai/dsh 与 @deepseek-ai/dsh-* 的 peerDependencies
 ```
 
 三条推论：
 
-1. 只有 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*` 参与判定。**`@deepseek-ai/cordis` 被 `continue` 跳过**——它的范围不影响闸门，判定基准是 DSH 运行时版本而不是各包自身版本。它仍要留在 `peerDependencies` 里（运行时确实 import 它），并且**同样只有下界**：`>=4.0.2`。它不卡闸门，却会在 pnpm 那一步卡 peer 解析——将来 cordis 5.x 落地时不该为它再发一版插件。
-2. `engines.dsh` 与 `dsh.compatibility` 是给人看的声明，**必须与 peer 保持同步**，但它们不决定能否安装。改兼容范围时改的是 peer。
-3. 预检发生在 `pnpm install` **之前**，读的是我们自己写的 `peerDependencies`。
+1. `engines.dsh` 存在时它单独决定能否安装（`satisfies` 对预发布用 `includePrerelease: true`）；没有 `engines.dsh` 时才回退到 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*` 的 `peerDependencies`。`@deepseek-ai/cordis` 被该循环跳过、不参与判定——它仍要留在 `peerDependencies` 里（源码只在 JSDoc 类型注释里引用它，没有运行时 import），并且**同样只有下界**：`>=4.0.2`。它不卡闸门，却会在 pnpm 那一步卡 peer 解析——将来 cordis 5.x 落地时不该为它再发一版插件。
+2. 三处声明（`peerDependencies`、`engines.dsh`、`dsh.compatibility.dsh`）必须逐字一致：`engines.dsh` 是 DSH 真正读的门槛，`peerDependencies` 还要满足 pnpm 的 peer 解析，`dsh.compatibility.dsh` 不参与运行时判定。改兼容范围时三处同改。
+3. 预检发生在 `pnpm install` **之前**，读的是我们自己写的 `package.json` 声明。
 
 ### 范围形态：只有下界 `>=0.3.0-rc.1`
 
@@ -167,7 +166,7 @@ dsh plugin --profile <profile> add @zhz8888/dsh-radeon-cloud-patcher \
 ## 常用命令
 
 ```bash
-pnpm test                 # 全量：清单不变式 / 插件页元信息 / 合并语义 / 文本级合并 / 所有权判定 / 启动看护 / 补丁一致性 / 思考取回
+pnpm test                 # 全量：清单不变式 / 插件页元信息 / 合并语义 / 文本级合并 / 所有权判定 / 启动看护 / 补丁一致性 / 客户端补丁 / PowerShell 对等性 / 思考取回
 pnpm test:manifest        # 三处 DSH 版本声明一致、无上界、清单指向的文件都存在
 pnpm test:meta            # 插件页显示名称：locale 文件形状、exports 解析、files 白名单
 pnpm test:merge           # 合并语义 + 文本级合并 + 所有权判定（离线、不碰 DSH 运行时）
@@ -182,7 +181,7 @@ pnpm install:profile:dry  # 补救路径：演练合并进 profile，只打印�
 pnpm install:profile      # 补救路径：实际写入（自动备份，冲突时拒绝覆盖）
 ```
 
-改完代码至少跑 `pnpm test && pnpm validate`；**改了 `provider/radeon-cloud.yml` 还要跑 `pnpm sync:patch`**，否则补丁里的副本会漂。**改了 `peerDependencies` 的 DSH 范围要三处同改并跑 `pnpm install` 刷新锁文件**（锁文件里记着 specifier，不同步会让 `--frozen-lockfile` 失败）。`pnpm validate` 是唯一能发现「上游把字段改了名」的手段，**升级 DSH 后务必跑一次**。
+改完代码至少跑 `pnpm test && pnpm validate`；**改了 `provider/radeon-cloud.yml` 还要跑 `pnpm sync:patch`**，否则补丁里的副本会漂。**改了 DSH 兼容范围（`peerDependencies`、`engines.dsh`、`dsh.compatibility.dsh`）要三处同改并跑 `pnpm install` 刷新锁文件**（锁文件里记着 specifier，不同步会让 `--frozen-lockfile` 失败）。`pnpm validate` 用真实 schema 能发现「上游把字段改了名」，**升级 DSH 后务必跑一次**。
 
 ### 测试用自研 runner，不是 node:test
 
@@ -230,7 +229,7 @@ scripts/           sync-bundle-patch.mjs（生成副本）、apply-to-profile.mj
 ```bash
 pnpm probe --only Qwen3.8-27B   # 单模型实测
 pnpm probe                        # 全量实测
-./scripts/radeon-api.sh GET /models   # 只拉模型目录，不含档位
+./scripts/radeon-api.sh GET /models   # 只拉模型目录（目录里的 reasoningEfforts 不可信，不能替代实测）
 ./scripts/radeon-api.ps1 GET /models  # 同上，PowerShell 7（Windows 上没有 bash 时用）
 ```
 
@@ -262,11 +261,11 @@ pnpm probe                        # 全量实测
 
 ### 校验依赖 DSH 的真实 schema
 
-`pnpm validate` 与测试都依赖 DSH 的**真实** schema，而不是本项目的副本——这是它能发现「上游把字段改名」的唯一原因，也是无法用假 schema 替代的原因。
+`pnpm validate`、测试与插件启动时的 schema 校验都依赖 DSH 的**真实** schema，而不是本项目的副本——这是它们能发现「上游把字段改名」的唯一原因，也是无法用假 schema 替代的原因。
 
-代价是这两个命令需要一份可用的 DSH 安装。DSH 桌面版的安装路径随平台与安装位置变化，脚本因此支持用 `DSH_MODULES` 覆盖该路径；该变量的默认值写在 `scripts/validate-config.mjs` 与 `src/yaml.js` 里，不在文档中重复——**以代码为准**。
+`pnpm validate` 的脚本会依次尝试 `DSH_MODULES`、仓库自己的 `node_modules`（`pnpm install` 已按 peerDependencies 装好官方包）和 macOS 桌面版应用包路径；测试与插件运行时走 `src/index.js` 的 `import('@deepseek-ai/dsh-llm-pi-ai')`；`yaml` 的候选见 `src/yaml.js`。候选顺序与 `DSH_MODULES` 的用法以这两个文件的代码为准，不在文档中重复。
 
-若因环境原因跑不了，**不要改成跳过校验或内联 schema 快照**：那会让「升级 DSH 后跑一次 validate」这条唯一的失效防线失效。
+若因环境原因跑不了，**不要改成跳过校验或内联 schema 快照**：那会让「升级 DSH 后跑一次 validate」这条失效防线失效。
 
 ### pnpm-workspace.yaml 的 allowBuilds
 
@@ -276,7 +275,7 @@ allowBuilds:
   protobufjs: false
 ```
 
-pnpm v10+ 默认拦截依赖的安装期构建脚本，命中时以 `ERR_PNPM_IGNORED_BUILDS` 让 `pnpm install` **非零退出**，会打断 CI。这两个包是 `@deepseek-ai/dsh-llm-pi-ai` 的传递依赖，且它们发布 tarball 里根本没带构建脚本（`scripts/prepare.js` 与 `scripts/postinstall` 均不存在），故显式设为 `false` 而非放行。
+pnpm v10+ 默认拦截依赖的安装期构建脚本，命中时以 `ERR_PNPM_IGNORED_BUILDS` 让 `pnpm install` **非零退出**，会打断 CI。这两个包是 `@deepseek-ai/dsh-llm-pi-ai` 的传递依赖，其安装期脚本（`@google/genai` 的 `prepare`、`protobufjs` 的 `postinstall`）对本项目无用，故显式设为 `false` 而非放行。
 
 **引入真需要构建的依赖时（如 esbuild），在这里追加 `pkg: true`，不要关闭这项保护。**
 

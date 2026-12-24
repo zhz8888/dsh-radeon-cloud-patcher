@@ -4,9 +4,9 @@
  *
  * 钉住三件「改一处就得改全」的事：
  *
- *   1. DSH 兼容范围在三处声明——`peerDependencies`、`engines.dsh`、
- *      `dsh.compatibility.dsh`——必须逐字一致。DSH 的安装闸门**只读 peer**，
- *      另两处是给人看的；不一致会把排查方向带偏。
+ *   1. DSH 兼容范围在三处声明——`engines.dsh`、`peerDependencies`、
+ *      `dsh.compatibility.dsh`——必须逐字一致。DSH 的安装闸门优先读 `engines.dsh`
+ *      （有它时忽略 peer，没有才回退看 dsh peer）；不一致会把排查方向带偏。
  *   2. 该范围**无上界**。有上界就得在 DSH 每个大版本上重发一版插件放宽范围，
  *      这正是采用无上界范围要摆脱的事。
  *   3. 清单里指到的文件真实存在，且都被 `files` 白名单覆盖——否则发到 npm 的
