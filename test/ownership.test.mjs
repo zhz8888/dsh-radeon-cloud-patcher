@@ -10,6 +10,7 @@
  */
 import { agreesWith, classifyOwnership, firstDifference, OWNERSHIP } from '../src/ownership.js'
 import { PROVIDER_KEY, TARGET_ENTRY_ID } from '../src/merge.js'
+import { parsePatchText } from '../src/yaml.js'
 
 /** 本插件的定义（精简版，字段形状与 provider/radeon-cloud.yml 一致）。 */
 const OURS = {
@@ -107,6 +108,33 @@ check('后一层覆盖前一层：home 覆盖 profile',
 
 check('config 是 !!js 表达式 → 无法静态判定',
   verdictOf([layer('profile', [llmRow({ __jsExpr: 'ctx => ({})' })])]) === OWNERSHIP.dynamic)
+
+// 下面三条必须经过真实 YAML 解析器：普通 yaml.parse 会把 !!js 解析成字符串，
+// 只测手造对象会让 dynamic 分支在真实补丁文件上不可达。
+const parsedConfigExpr = parsePatchText('- id: llm-pi-ai\n  config: !!js ctx => ({})\n')
+check('真实 YAML：config 为 !!js → dynamic',
+  verdictOf([layer('profile', parsedConfigExpr)]) === OWNERSHIP.dynamic)
+const parsedProvidersExpr = parsePatchText('- id: llm-pi-ai\n  config:\n    providers: !!js ctx => ({})\n')
+check('真实 YAML：providers 为 !!js → dynamic',
+  verdictOf([layer('profile', parsedProvidersExpr)]) === OWNERSHIP.dynamic)
+const parsedProviderExpr = parsePatchText('- id: llm-pi-ai\n  config:\n    providers:\n      radeon-cloud: !!js ctx => ({})\n')
+check('真实 YAML：provider 条目为 !!js → dynamic',
+  verdictOf([layer('profile', parsedProviderExpr)]) === OWNERSHIP.dynamic)
+
+// 处置指引需要知道实际覆盖层，而不只是人类可读的 label。
+const layeredVerdict = classifyOwnership({
+  ours: OURS,
+  layers: [{
+    kind: 'home',
+    path: '/tmp/home/cordis.patch.yml',
+    label: 'home 补丁 /tmp/home/cordis.patch.yml',
+    rows: [llmRow({ providers: {} })],
+  }],
+})
+check('判定结果携带真实层的 kind 与 path',
+  layeredVerdict.kind === OWNERSHIP.shadowed
+  && layeredVerdict.layerKind === 'home'
+  && layeredVerdict.layerPath === '/tmp/home/cordis.patch.yml')
 
 // ── 差异定位 ──
 

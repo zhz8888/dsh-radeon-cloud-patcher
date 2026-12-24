@@ -12,7 +12,7 @@
  *
  * 用法: node test/apply-guard.test.mjs
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { apply, loadProfile, PROVIDER_KEY } from '../src/index.js'
@@ -38,16 +38,14 @@ function writePatch(name, rows) {
 /**
  * 造一个只满足 apply 需要的上下文桩。
  *
- * @param {string|null} patchPath profile 补丁路径
+ * @param {Record<string, any>|undefined} profileContext profileContext 桩
  * @returns {Record<string, any>} 上下文桩，附带收集到的日志
  */
-function stubContext(patchPath) {
+function stubContext(profileContext) {
   const logs = { info: [], warn: [], error: [] }
   return {
     logs,
-    get: (key) => (key === 'profileContext' && patchPath !== null
-      ? { patchPath, home: path.join(SCRATCH, 'no-such-home') }
-      : undefined),
+    get: (key) => (key === 'profileContext' ? profileContext : undefined),
     logger: {
       info: (message) => logs.info.push(message),
       warn: (message) => logs.warn.push(message),
@@ -60,17 +58,31 @@ function stubContext(patchPath) {
 /**
  * 跑一次 apply，收集结果。
  *
- * @param {string|null} patchPath profile 补丁路径
+ * @param {Record<string, any>|undefined} profileContext profileContext 桩
  * @returns {Promise<{ error: Error|null, logs: Record<string, string[]> }>} 结果
  */
-async function run(patchPath) {
-  const ctx = stubContext(patchPath)
+async function runWith(profileContext) {
+  const ctx = stubContext(profileContext)
   try {
     await apply(ctx)
     return { error: null, logs: ctx.logs }
   } catch (error) {
     return { error, logs: ctx.logs }
   }
+}
+
+/**
+ * 以真实 DSH 的 profileContext 形状跑一次 apply。
+ *
+ * @param {string|null} patchPath profile 补丁路径
+ * @returns {Promise<{ error: Error|null, logs: Record<string, string[]> }>} 结果
+ */
+async function run(patchPath) {
+  return runWith(patchPath === null ? undefined : {
+    patchPath,
+    home: path.join(SCRATCH, 'no-such-home'),
+    overlayPaths: [],
+  })
 }
 
 /** 逐项检查结果。 */
@@ -122,6 +134,81 @@ check('失败原因写明是 id 冲突', conflict.error?.message.includes('id �
 check('失败原因指名第一处差异字段', conflict.error?.message.includes('baseURL') === true)
 check('失败原因给出「删除该定义」与「卸载插件」两条路',
   conflict.error?.message.includes('卸载本插件') === true)
+
+// ── 命令行 --patch overlay：DSH 实际字段是 overlayPaths（路径数组）──
+const cleanFile = writePatch('overlay-base.json', [{ id: 'desktop-shell', config: { mode: 'extended' } }])
+const overlayShadowFile = writePatch('overlay-shadow.json', [
+  { id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai', config: { providers: { 'my-custom': { api: 'openai-completions' } } } },
+])
+const overlayShadow = await runWith({ patchPath: cleanFile, home: path.join(SCRATCH, 'no-such-home'), overlayPaths: [overlayShadowFile] })
+check('overlayPaths 指向的遮蔽层会被发现并中止启动', overlayShadow.error?.message.includes('未生效') === true)
+check('overlay 遮蔽的合并命令指向实际 overlay 文件',
+  overlayShadow.error?.message.includes('--patch overlay') === true
+  && overlayShadow.error?.message.includes(overlayShadowFile) === true)
+
+const overlayConflictFile = writePatch('overlay-conflict.json', [{
+  id: 'llm-pi-ai',
+  name: '@deepseek-ai/dsh-llm-pi-ai',
+  config: { providers: { [PROVIDER_KEY]: { ...OURS, baseURL: 'https://overlay.invalid/v1' } } },
+}])
+const overlayConflict = await runWith({ patchPath: cleanFile, home: path.join(SCRATCH, 'no-such-home'), overlayPaths: [overlayConflictFile] })
+check('overlayPaths 指向的冲突定义会中止启动', overlayConflict.error?.message.includes('id 冲突') === true)
+check('overlay 冲突的 --force 命令指向实际 overlay 文件',
+  overlayConflict.error?.message.includes(overlayConflictFile) === true
+  && overlayConflict.error?.message.includes('--force') === true)
+
+// ── home 补丁层：处置命令必须指向 home 文件，而不是 profile ──
+/** 在独立目录写一份 home 补丁，返回目录。 */
+function writeHome(name, rows) {
+  const dir = path.join(SCRATCH, name)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(path.join(dir, 'cordis.patch.yml'), JSON.stringify(rows, null, 2))
+  return dir
+}
+const homeShadowDir = writeHome('home-shadow', [
+  { id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai', config: { providers: { 'my-custom': { api: 'openai-completions' } } } },
+])
+const homeShadowFile = path.join(homeShadowDir, 'cordis.patch.yml')
+const homeShadow = await runWith({ patchPath: cleanFile, home: homeShadowDir, overlayPaths: [] })
+check('home 遮蔽时失败原因指向 home 补丁',
+  homeShadow.error?.message.includes('home 补丁里那份 config') === true
+  && homeShadow.error?.message.includes(homeShadowFile) === true)
+check('home 遮蔽的合并命令目标是 home 文件而不是 profile',
+  homeShadow.error?.message.includes(`"${homeShadowFile}"`) === true
+  && !homeShadow.error?.message.includes(`"${cleanFile}"`))
+
+const homeConflictDir = writeHome('home-conflict', [{
+  id: 'llm-pi-ai',
+  name: '@deepseek-ai/dsh-llm-pi-ai',
+  config: { providers: { [PROVIDER_KEY]: { ...OURS, baseURL: 'https://home.invalid/v1' } } },
+}])
+const homeConflictFile = path.join(homeConflictDir, 'cordis.patch.yml')
+const homeConflict = await runWith({ patchPath: cleanFile, home: homeConflictDir, overlayPaths: [] })
+check('home 冲突时要求删除整段 config，并给出针对 home 文件的 --force 命令',
+  homeConflict.error?.message.includes('整段 config') === true
+  && homeConflict.error?.message.includes(homeConflictFile) === true
+  && homeConflict.error?.message.includes('--force') === true)
+
+const homeMirrorDir = writeHome('home-mirror', [
+  { id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai', config: { providers: { [PROVIDER_KEY]: OURS } } },
+])
+const homeMirror = await runWith({ patchPath: cleanFile, home: homeMirrorDir, overlayPaths: [] })
+check('home 层的一致副本被放行', homeMirror.error === null)
+check('物化提示指向实际 home 层，并说明要删整段 config',
+  homeMirror.logs.info.some((line) => line.includes(homeMirrorDir) && line.includes('整段 config')))
+
+// ── 真实 !!js 文本：走 dynamic 告警，而不是被当成 shadowed/conflict ──
+const jsConfigFile = path.join(SCRATCH, 'js-config.yml')
+writeFileSync(jsConfigFile, '- id: llm-pi-ai\n  config: !!js ctx => ({})\n')
+const jsConfig = await run(jsConfigFile)
+check('真实 !!js config 不再被误判为未生效',
+  jsConfig.error === null && jsConfig.logs.warn.some((line) => line.includes('!!js') && line.includes('跳过所有权判定')))
+
+const jsProviderFile = path.join(SCRATCH, 'js-provider.yml')
+writeFileSync(jsProviderFile, '- id: llm-pi-ai\n  config:\n    providers:\n      radeon-cloud: !!js ctx => ({})\n')
+const jsProvider = await run(jsProviderFile)
+check('真实 !!js provider 条目不再被误判为 id 冲突',
+  jsProvider.error === null && jsProvider.logs.warn.some((line) => line.includes('!!js') && line.includes('跳过所有权判定')))
 
 // ── 拿不到 profileContext ──
 const noContext = await run(null)

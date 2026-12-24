@@ -24,7 +24,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadYaml } from './yaml.js'
+import { loadYaml, parsePatchText } from './yaml.js'
 import { PROVIDER_KEY, TARGET_ENTRY_ID } from './merge.js'
 import { validateProfile, describeIssues } from './validate.js'
 import { classifyOwnership, OWNERSHIP } from './ownership.js'
@@ -111,10 +111,11 @@ function remediation(problems) {
  */
 function readPatchRows(ctx, file) {
   if (!existsSync(file)) return null
-  const { parse } = loadYaml()
   try {
-    const parsed = parse(readFileSync(file, 'utf8'))
-    return Array.isArray(parsed) ? parsed : null
+    const parsed = parsePatchText(readFileSync(file, 'utf8'))
+    if (Array.isArray(parsed)) return parsed
+    ctx.logger.warn(`dsh-radeon-cloud: 补丁 ${file} 的顶层不是数组，已跳过所有权判定。`)
+    return null
   } catch (error) {
     ctx.logger.warn(`dsh-radeon-cloud: 读不出补丁 ${file}（${error.message}），已跳过所有权判定。`)
     return null
@@ -125,7 +126,7 @@ function readPatchRows(ctx, file) {
  * 收集 llm-pi-ai 之后应用的全部补丁层，顺序即应用顺序。
  *
  * @param {import('@deepseek-ai/cordis').Context} ctx 插件上下文
- * @returns {Array<{ label: string, rows: ReadonlyArray<Record<string, any>> }>|null}
+ * @returns {Array<{ kind: 'profile'|'home'|'overlay', label: string, path: string, rows: ReadonlyArray<Record<string, any>> }>|null}
  *   补丁层列表；定位不到 profile 时返回 null（调用方据此跳过判定）
  */
 function ownershipLayers(ctx) {
@@ -134,15 +135,24 @@ function ownershipLayers(ctx) {
   const layers = []
   if (typeof profileContext.patchPath === 'string') {
     const rows = readPatchRows(ctx, profileContext.patchPath)
-    if (rows !== null) layers.push({ label: `profile 补丁 ${profileContext.patchPath}`, rows })
+    if (rows !== null) {
+      layers.push({ kind: 'profile', path: profileContext.patchPath, label: `profile 补丁 ${profileContext.patchPath}`, rows })
+    }
   }
   if (typeof profileContext.home === 'string') {
     const homePatch = path.join(profileContext.home, HOME_PATCH_NAME)
     const rows = readPatchRows(ctx, homePatch)
-    if (rows !== null) layers.push({ label: `home 补丁 ${homePatch}`, rows })
+    if (rows !== null) layers.push({ kind: 'home', path: homePatch, label: `home 补丁 ${homePatch}`, rows })
   }
-  if (Array.isArray(profileContext.overlays) && profileContext.overlays.length > 0) {
-    layers.push({ label: '命令行 --patch overlay', rows: profileContext.overlays })
+  // DSH 0.3 的 profileContext 暴露的是 overlayPaths（文件路径数组），不是解析后的行数组。
+  if (Array.isArray(profileContext.overlayPaths)) {
+    for (const overlayPath of profileContext.overlayPaths) {
+      if (typeof overlayPath !== 'string') continue
+      const rows = readPatchRows(ctx, overlayPath)
+      if (rows !== null) {
+        layers.push({ kind: 'overlay', path: overlayPath, label: `命令行 --patch overlay ${overlayPath}`, rows })
+      }
+    }
   }
   return layers
 }
@@ -154,7 +164,7 @@ function ownershipLayers(ctx) {
  *
  * @param {import('@deepseek-ai/cordis').Context} ctx 插件上下文
  * @param {Record<string, any>} profile 本插件的 provider 定义
- * @param {string|null} patchPath profile 补丁路径，用于给出可执行的补救命令
+ * @param {string|null} patchPath profile 补丁路径；仅在判定结果缺少具体层路径时兜底
  * @returns {string} 判定结果（OWNERSHIP 取值），供调用方决定日志措辞
  */
 function assertOwnership(ctx, profile, patchPath) {
@@ -164,39 +174,61 @@ function assertOwnership(ctx, profile, patchPath) {
     return OWNERSHIP.dynamic
   }
   const verdict = classifyOwnership({ ours: profile, layers })
+  const layerPath = typeof verdict.layerPath === 'string' ? verdict.layerPath : patchPath
+  const layerName = verdict.layerKind === 'overlay' ? '该 overlay 文件'
+    : verdict.layerKind === 'home' ? 'home 补丁'
+      : verdict.layerKind === 'profile' ? 'profile 补丁' : '那一层'
   if (verdict.kind === OWNERSHIP.conflict) {
-    throw new Error([
+    const lines = [
       `dsh-radeon-cloud: provider id 冲突（${PROVIDER_KEY}），已中止加载以免静默接管你的定义。`,
       `  ${verdict.layer} 里已经声明了 providers.${PROVIDER_KEY}，但它与本插件定义不一致。`,
       `  第一处差异：${verdict.difference ?? '(未知)'}`,
       '',
       '处置（任选其一）：',
-      `  · 交给本插件管理：删掉那一层里 ${TARGET_ENTRY_ID} 下的 providers.${PROVIDER_KEY}，重启 DSH；`,
-      '  · 自己维护：卸载本插件，插件层的定义与这段校验会一并消失。',
-    ].join('\n'))
+      `  · 交给本插件管理：删除 ${layerName} 中 ${TARGET_ENTRY_ID} 的整段 config（或整个条目），然后重启 DSH；`,
+      `    只删 providers.${PROVIDER_KEY} 不够：该层仍会用 config 整份替换，插件下次会以「定义未生效」再次中止。`,
+    ]
+    if (layerPath !== null) {
+      lines.push(
+        '    若想保留同层的其它 provider，可执行下面这条命令，用插件定义覆盖冲突的同名 provider：',
+        `  node "${REPAIR_SCRIPT}" "${layerPath}" --force`,
+      )
+    }
+    lines.push('  · 自己维护：卸载本插件，插件层的定义与这段校验会一并消失。')
+    throw new Error(lines.join('\n'))
   }
   if (verdict.kind === OWNERSHIP.shadowed) {
-    throw new Error([
+    const destination = verdict.layerKind === 'overlay' ? '该 --patch overlay 文件'
+      : verdict.layerKind === 'home' ? 'home 补丁里那份 config' : 'profile 里那份 config'
+    const lines = [
       'dsh-radeon-cloud: provider 定义未生效，已中止加载。',
       `  ${verdict.layer} 给 ${TARGET_ENTRY_ID} 写了一份 config，而 DSH 的补丁语义是整份替换，`,
       `  插件层声明的 providers.${PROVIDER_KEY} 因此被整份盖掉。`,
       '',
-      '处置：执行下面这条命令，把定义按键合并进 profile 里那份 config',
+      `处置：执行下面这条命令，把定义按键合并进${destination}`,
       '（保留你已添加的其它 provider 与注释），然后重启 DSH：',
-      `  node "${REPAIR_SCRIPT}"${patchPath === null ? '' : ` "${patchPath}"`}`,
-      '若你其实想自己维护这个 provider，卸载本插件即可。',
-    ].join('\n'))
+    ]
+    if (layerPath === null) {
+      lines.push(`  node "${REPAIR_SCRIPT}" "<造成遮蔽的补丁文件>"`)
+    } else {
+      lines.push(`  node "${REPAIR_SCRIPT}" "${layerPath}"`)
+    }
+    if (verdict.layerKind === 'overlay') {
+      lines.push('若该 overlay 只是临时实验，也可以直接去掉对应的 --patch 参数后重启。')
+    }
+    lines.push('若你其实想自己维护这个 provider，卸载本插件即可。')
+    throw new Error(lines.join('\n'))
   }
   if (verdict.kind === OWNERSHIP.materialized) {
     ctx.logger.info(
-      `dsh-radeon-cloud: profile 里存在一份与本插件一致的 providers.${PROVIDER_KEY} 声明（${verdict.layer}），` +
+      `dsh-radeon-cloud: ${verdict.layer} 里存在一份与本插件一致的 providers.${PROVIDER_KEY} 声明，` +
       '按设置页保存出的副本处理。提醒：它在卸载插件后仍会生效；要让插件独占管理，' +
-      `删掉 profile 补丁里 ${TARGET_ENTRY_ID} 下的 providers.${PROVIDER_KEY} 即可。`,
+      `需要删除该层中 ${TARGET_ENTRY_ID} 的整段 config 覆盖（只删 providers.${PROVIDER_KEY} 会让插件因 config 被整份替换而启动失败），然后重启 DSH。`,
     )
     return verdict.kind
   }
   if (verdict.kind === OWNERSHIP.dynamic) {
-    ctx.logger.warn(`dsh-radeon-cloud: ${verdict.layer} 的 ${TARGET_ENTRY_ID} config 是 !!js 表达式，无法静态判定定义是否生效，已跳过所有权判定。`)
+    ctx.logger.warn(`dsh-radeon-cloud: ${verdict.layer} 的 ${TARGET_ENTRY_ID} 覆盖含 !!js 表达式，无法静态判定定义是否生效，已跳过所有权判定。`)
   }
   return verdict.kind
 }

@@ -37,3 +37,31 @@ export function loadYaml() {
     '或用环境变量 DSH_MODULES 指向一个包含 yaml 的 node_modules 目录。',
   )
 }
+
+/** DSH 补丁文件里的 JavaScript 表达式标签。 */
+const JS_TAG = 'tag:yaml.org,2002:js'
+
+/**
+ * 按 DSH 的补丁方言解析 YAML 文本。
+ *
+ * 普通 yaml.parse 会把 !!js 当成未知标签：轻则解析成字符串，重则直接报语法错。
+ * DSH 自己用 customTags 把它解析为 { __jsExpr: source }，这里必须使用同一方言，
+ * 否则所有权判定里的 dynamic 分支永远看不到表达式。
+ *
+ * @param {string} text YAML 文本
+ * @returns {any} 解析结果
+ * @throws {Error} 语法错误、未知标签等解析告警时抛出
+ */
+export function parsePatchText(text) {
+  const { parseDocument } = loadYaml()
+  const document = parseDocument(text, {
+    schema: 'core',
+    customTags: [{
+      tag: JS_TAG,
+      resolve: (source) => ({ __jsExpr: source }),
+    }],
+  })
+  const problem = document.errors[0] ?? document.warnings[0]
+  if (problem !== undefined) throw problem
+  return document.toJS()
+}
