@@ -39,9 +39,9 @@ removable = settingsPath.length > 0 && hasPath(namespace.user, path) && !hasPath
 代价与配套：
 
 - 定义在补丁文件里只能是文本副本，真源仍是 `provider/radeon-cloud.yml`，靠 `scripts/sync-bundle-patch.mjs` 渲染、`test/patch-sync.test.mjs` 断言一致——**改完真源必须跑 `pnpm sync:patch`**；
-- profile 里一旦出现 `llm-pi-ai` 的 config（用户自己加过 provider），插件层会被整份盖掉。`src/index.js` 启动时静态读 profile / home / overlay 三层判定，`src/ownership.js` 给出四种归属结局：`plugin-layer`（正常）、`materialized`（同 id 且与本插件一致，视为设置页物化的副本，放行）、`shadowed`（被盖掉 → 启动失败 + 合并命令）、`conflict`（同 id 但不一致 → 启动失败 + 第一处差异），另有哨兵 `dynamic`（config 是 `!!js` 表达式、或本次运行拿不到 profile 目录时跳过判定，只告警）；
+- profile 里一旦出现 `llm-pi-ai` 的 config（用户自己加过 provider），插件层会被整份盖掉。`src/index.js` 启动时静态读 profile / home / 命令行 overlay（`profileContext.overlayPaths`）三层判定，`src/ownership.js` 给出四种归属结局：`plugin-layer`（正常）、`materialized`（同 id 且与本插件一致，视为设置页物化的副本，放行）、`shadowed`（被盖掉 → 启动失败 + 针对实际覆盖层的合并命令）、`conflict`（同 id 但不一致 → 启动失败 + 第一处差异），另有哨兵 `dynamic`（`config`、`providers` 或本 provider 条目是 `!!js` 表达式、或本次运行拿不到 profile 目录时跳过判定，只告警）；
 - 判定之所以是「一致即放行」而不是「有声明就失败」：设置页每保存一次都会把有效配置物化进用户层（录入 API Key 也会），严格判定会让插件在用户正常操作后无法启动；
-- `scripts/apply-to-profile.mjs` 是补救路径（`shadowed` 时把定义按键合并进 profile），它同样拒绝覆盖不一致的同 id 定义，除非 `--force`。
+- `scripts/apply-to-profile.mjs` 是补救路径（`shadowed` 时把定义按键合并进造成遮蔽的那一层：profile、home 或 overlay 文件），它同样拒绝覆盖不一致的同 id 定义，除非 `--force`；不传路径时优先 `DSH_HOME`，否则取用户主目录下的 `.dsh`。
 
 `src/merge.js` 里写死两个常量，改动它们要极度谨慎：
 

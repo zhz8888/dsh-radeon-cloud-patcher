@@ -5,13 +5,15 @@
 ## 常用命令
 
 ```bash
-pnpm test                 # 全量：清单不变式 / 插件页元信息 / 合并语义 / 文本级合并 / 所有权判定 / 启动看护 / 补丁一致性 / 客户端补丁 / PowerShell 对等性 / 思考取回
+pnpm test                 # 全量：清单不变式 / 插件页元信息 / 合并语义 / 文本级合并 / 所有权判定 / 启动看护 / 补救脚本 / 补丁一致性 / 客户端补丁 / 探针参数 / PowerShell 对等性 / 真实流解析
 pnpm test:manifest        # 三处 DSH 版本声明一致、无上界、清单指向的文件都存在
 pnpm test:meta            # 插件页显示名称：locale 文件形状、exports 解析、files 白名单
 pnpm test:merge           # 合并语义 + 文本级合并 + 所有权判定（离线、不碰 DSH 运行时）
 pnpm test:guard           # 启动看护的四种归属结局 + dynamic 跳过
+pnpm test:apply           # 补救脚本：默认路径、缩进、空行、CRLF、重复行
+pnpm test:probe           # probe-efforts 的 --interval 参数校验
 pnpm test:patch           # 补丁与定义真源一致 + 客户端补丁注入的规则
-pnpm test:reasoning       # 仅思考字段取回
+pnpm test:reasoning       # 用真实 pi-ai 流解析器消费 SSE 夹具（离线）
 pnpm test:ps1             # PowerShell 7 助手与 bash 助手的对等性（含行为层，需 pwsh）
 pnpm sync:patch           # 把 provider/radeon-cloud.yml 同步进补丁的生成区块
 pnpm validate             # 用 llm-pi-ai 真实 schema 校验 provider 定义
@@ -34,7 +36,7 @@ grep -rn "node:test\|node:assert" test/   # 无匹配
 新增测试请沿用现有写法，不要引入 `node:test` 或断言库，否则与既有风格割裂，
 且 `pnpm test` 里的退出码约定会失效（CI 依赖非零退出表示失败）。
 
-除 `verify-reasoning.mjs`（读 `test/fixtures/` 里的真实抓取流）之外，其余测试都不碰网络。
+所有测试都不碰网络：`verify-reasoning.mjs` 用 dsh-llm-pi-ai 依赖的真实 pi-ai 流解析器消费 `test/fixtures/` 里的抓取流，并用假 fetch 拦住请求。
 `patch-sync.test.mjs` 与 `client-patch.test.mjs` 里的「不漂」断言是刻意设计的：
 前者要求生成器再跑一遍**逐字符**不产生改动，后者用 `node:vm` 在桩环境里真跑一遍客户端补丁。
 

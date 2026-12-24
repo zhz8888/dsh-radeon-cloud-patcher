@@ -141,12 +141,12 @@ dsh plugin --profile <profile> remove @zhz8888/dsh-radeon-cloud-patcher      # �
 | 情况 | 结果 |
 | --- | --- |
 | 没人碰过 `llm-pi-ai` 的 config | 插件层定义生效，正常启动 |
-| profile 里有一份**与本插件一致**的同 id 声明 | 放行，提示它会在卸载后残留（通常是设置页保存时物化出的副本） |
-| profile 里有一份**不一致**的同 id 声明 | **启动失败**：报 id 冲突，并指名第一处差异字段 |
-| profile 给 `llm-pi-ai` 写了 config 却没有本 provider | **启动失败**：报定义未生效，并打印可直接执行的合并命令 |
-| config 是 `!!js` 表达式，或读不到 profile 目录 | 跳过判定并告警，以 `--dump-config` 为准 |
+| 任一后续层（profile / home / overlay）里有一份**与本插件一致**的同 id 声明 | 放行，提示它会在卸载后残留（通常是设置页保存时物化出的副本） |
+| 任一后续层里有一份**不一致**的同 id 声明 | **启动失败**：报 id 冲突，并指名第一处差异字段 |
+| 任一后续层给 `llm-pi-ai` 写了 config 却没有本 provider | **启动失败**：报定义未生效，并打印针对实际覆盖层的合并命令 |
+| `config`、`providers` 或本 provider 条目是 `!!js` 表达式，或读不到 profile 目录 | 跳过判定并告警，以 `--dump-config` 为准 |
 
-后两种是**失败 + 原因**，而不是静默接管或静默消失。要与自有 provider 共存，用补救命令按键合并：
+失败的两行是**失败 + 原因**，而不是静默接管或静默消失。要与自有 provider 共存，用补救命令按键合并：
 
 ```bash
 pnpm install:profile:dry   # 演练：打印改动与被保留的其它 provider
