@@ -65,8 +65,17 @@ const tiers = (argOf('--tiers') ?? ALL_TIERS.join(',')).split(',')
  * 第 21 次请求会落在与第 1 次同一个滚动窗口内，实测必踩 429。取 4500 毫秒
  * 把网关这一层躲开；上游自身仍会偶发限流，那由下面的重测兜住。 */
 const DEFAULT_INTERVAL_MS = 4500
+/** 命令行是否显式给了 --interval；显式给了就必须带一个有限正数。 */
+const intervalGiven = argv.includes('--interval')
+/** --interval 的原始取值，未给出时为 undefined。 */
+const intervalRaw = argOf('--interval')
 /** 相邻两次请求之间的最小间隔，可用 --interval 覆盖。 */
-const MIN_INTERVAL_MS = Number(argOf('--interval') ?? DEFAULT_INTERVAL_MS)
+const MIN_INTERVAL_MS = intervalGiven ? Number(intervalRaw) : DEFAULT_INTERVAL_MS
+if (intervalGiven && (intervalRaw === undefined || intervalRaw.trim() === ''
+  || !Number.isFinite(MIN_INTERVAL_MS) || MIN_INTERVAL_MS <= 0)) {
+  console.error(`✗ --interval 需要大于 0 的毫秒数，收到：${intervalRaw === undefined ? '（缺少取值）' : JSON.stringify(intervalRaw)}`)
+  process.exit(1)
+}
 /** 命中 429 后的冷却时长：服务端 Retry-After 为 60 秒，多留几秒余量。 */
 const RATE_LIMIT_COOLDOWN_MS = 65000
 /** 命中 5xx 后的重试间隔。上游偶发故障，等几秒再问通常就好了。 */
