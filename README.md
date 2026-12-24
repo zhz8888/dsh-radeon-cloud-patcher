@@ -178,7 +178,7 @@ pnpm probe --only <模型>  # 重新实测思考档位
 ./scripts/radeon-api.ps1 GET /models  # 同上，PowerShell 7
 ```
 
-架构约束、补丁层设计理由与发版流程见 [`AGENTS.md`](AGENTS.md) 与 [`docs/market-submission.md`](docs/market-submission.md)。
+给智能体与协作者的约束与入口见 [`AGENTS.md`](AGENTS.md)；架构约束与补丁层设计理由见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，发版与 npm 发布见 [`docs/RELEASING.md`](docs/RELEASING.md)，投稿到插件市场见 [`docs/MARKET-SUBMISSION.md`](docs/MARKET-SUBMISSION.md)。
 
 ## 许可证
 
