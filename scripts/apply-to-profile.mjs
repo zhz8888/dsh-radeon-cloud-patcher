@@ -25,11 +25,13 @@
  *   node scripts/apply-to-profile.mjs --force       允许覆盖不一致的同 id 定义
  */
 import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { applyProviderBlock } from '../src/patch-text.js'
+import { applyProviderBlock, listProviderKeys } from '../src/patch-text.js'
 import { loadProfile, PROVIDER_KEY, TARGET_ENTRY_ID } from '../src/index.js'
-import { loadYaml } from '../src/yaml.js'
+import { deepEqual } from '../src/merge.js'
+import { parsePatchText } from '../src/yaml.js'
 import { agreesWith, firstDifference } from '../src/ownership.js'
 
 /** 本脚本文件所在目录。 */
@@ -45,9 +47,10 @@ const force = argv.includes('--force')
 /** 第一个非选项参数，作为目标文件路径；未给出则用默认 profile。 */
 const explicit = argv.find((a) => !a.startsWith('--'))
 
+/** DSH 主目录：优先 DSH_HOME，否则按 DSH 的默认约定取用户主目录下的 .dsh。 */
+const DSH_HOME = process.env.DSH_HOME || path.join(homedir(), '.dsh')
 /** 待修改的 profile 补丁文件。 */
-const TARGET = explicit
-  ?? path.join(process.env.HOME, '.dsh/profiles/desktop/cordis.patch.yml')
+const TARGET = explicit ?? path.join(DSH_HOME, 'profiles', 'desktop', 'cordis.patch.yml')
 
 if (!existsSync(TARGET)) {
   console.error(`✗ 找不到目标文件：${TARGET}`)
@@ -66,9 +69,8 @@ const profile = loadProfile(path.join(ROOT, 'provider', 'radeon-cloud.yml'))
  * @returns {Record<string, any>|undefined} 既有的 provider 定义
  */
 function existingDeclaration() {
-  const { parse } = loadYaml()
   try {
-    const parsed = parse(readFileSync(TARGET, 'utf8'))
+    const parsed = parsePatchText(readFileSync(TARGET, 'utf8'))
     if (!Array.isArray(parsed)) return undefined
     const row = parsed
       .filter((item) => item?.id === TARGET_ENTRY_ID && item.insert === undefined && item.config !== undefined)
@@ -93,8 +95,12 @@ if (declared !== undefined && !agreesWith(profile, declared) && force) {
   console.log(`⚠ 既有定义与本插件不一致（${firstDifference(profile, declared)}），按 --force 覆盖`)
 }
 
-/** 目标文件切分后的全部行。 */
-const before = readFileSync(TARGET, 'utf8').split('\n')
+/** 目标文件原文。 */
+const raw = readFileSync(TARGET, 'utf8')
+/** 目标文件的行尾风格：CRLF 文件写回时仍用 CRLF。 */
+const eol = raw.includes('\r\n') ? '\r\n' : '\n'
+/** 目标文件切分后的全部行（不带行尾回车）。 */
+const before = raw.split(/\r?\n/)
 
 /**
  * 取出所有顶层条目的 id，保持出现顺序。
@@ -112,38 +118,13 @@ const idsOf = (lines) => lines.filter((l) => l.startsWith('- id: ')).map((l) => 
  * @returns {[number, number]|null} 左闭右开的起止下标；不存在时返回 null
  */
 function rangeOf(lines, id) {
-  const start = lines.indexOf(`- id: ${id}`)
+  const start = lines.lastIndexOf(`- id: ${id}`)
   if (start === -1) return null
   let end = lines.length
   for (let i = start + 1; i < lines.length; i++) {
     if (lines[i].startsWith('- id: ')) { end = i; break }
   }
   return [start, end]
-}
-
-/** 取出某条目内 providers 下的直接子键名。 */
-const childKeys = (lines, id) => {
-  const range = rangeOf(lines, id)
-  if (range === null) return []
-  const [, end] = range
-  let at = -1
-  for (let i = range[0]; i < end; i++) {
-    if (/^\s*providers:\s*$/.test(lines[i])) { at = i; break }
-  }
-  if (at === -1) return []
-  const width = lines[at].match(/^ */)[0].length + 2
-  const keys = []
-  for (let i = at + 1; i < end; i++) {
-    const line = lines[i]
-    if (line.trim() === '') continue
-    const pad = line.match(/^ */)[0].length
-    if (pad < width) break
-    if (pad === width) {
-      const m = line.trim().match(/^([A-Za-z0-9_][\w.-]*):(\s|$)/)
-      if (m) keys.push(m[1])
-    }
-  }
-  return keys
 }
 
 const result = applyProviderBlock(before, profile, PROVIDER_KEY, TARGET_ENTRY_ID)
@@ -168,12 +149,32 @@ for (const id of beforeIds) {
     problems.push(`条目 ${id} 的内容被意外改动`)
   }
 }
-const beforeKeys = childKeys(before, TARGET_ENTRY_ID)
-const afterKeys = childKeys(after, TARGET_ENTRY_ID)
+const beforeKeys = listProviderKeys(before, TARGET_ENTRY_ID)
+const afterKeys = listProviderKeys(after, TARGET_ENTRY_ID)
 const keptBefore = beforeKeys.filter((k) => k !== PROVIDER_KEY).sort().join(',')
 const keptAfter = result.others.slice().sort().join(',')
 if (keptBefore !== keptAfter) problems.push('合并后同级 provider 键集合与合并前不一致')
 if (!afterKeys.includes(PROVIDER_KEY)) problems.push(`合并结果里没有 ${PROVIDER_KEY}`)
+
+// 文本断言也可能与 YAML 的真实语义有偏差，写盘前再按 DSH 方言解析一次，确认生效的那一行确实正确。
+let merged
+try {
+  merged = parsePatchText(after.join('\n'))
+} catch (error) {
+  problems.push(`合并结果不是合法的补丁 YAML：${error.message}`)
+}
+if (Array.isArray(merged)) {
+  const effectiveRows = merged
+    .filter((item) => item?.id === TARGET_ENTRY_ID && item.insert === undefined && item.config !== undefined)
+  const effective = effectiveRows.at(-1)?.config?.providers
+  if (effective === null || typeof effective !== 'object' || Array.isArray(effective)) {
+    problems.push('合并后找不到生效的 providers 映射')
+  } else {
+    if (!deepEqual(effective[PROVIDER_KEY], profile)) problems.push('合并后生效的 provider 定义与真源不一致')
+    const effectiveKept = Object.keys(effective).filter((k) => k !== PROVIDER_KEY).sort().join(',')
+    if (effectiveKept !== keptBefore) problems.push('合并后生效的同级 provider 集合与合并前不一致')
+  }
+}
 
 if (problems.length > 0) {
   console.error('✗ 断言失败，未写盘：')
@@ -199,5 +200,5 @@ const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
 const backup = `${TARGET}.bak-${stamp}`
 copyFileSync(TARGET, backup)
 console.log(`  已备份：${backup}`)
-writeFileSync(TARGET, after.join('\n'))
+writeFileSync(TARGET, after.join(eol))
 console.log('✓ 写入完成')

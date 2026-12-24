@@ -10,9 +10,11 @@
 
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { applyProviderBlock, renderProfileBlock } from '../src/patch-text.js'
+import { applyProviderBlock, listProviderKeys, renderProfileBlock } from '../src/patch-text.js'
 import { loadProfile, PROVIDER_KEY } from '../src/index.js'
 import { validateProfile } from '../src/validate.js'
+import { deepEqual } from '../src/merge.js'
+import { loadYaml } from '../src/yaml.js'
 
 /** 本测试文件所在目录。 */
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -101,6 +103,122 @@ check('渲染块按指定缩进', block[0].startsWith('      ') && block.every((
 
 // ── 合并结果能通过定义校验 ──
 check('合并内容符合定义校验', validateProfile(profile).length === 0)
+
+/** 解析合并后的补丁并取出 llm-pi-ai 生效行的 providers。 */
+const providersOf = (lines) => {
+  const rows = loadYaml().parse(lines.join('\n'))
+  const target = rows.filter((row) => row?.id === 'llm-pi-ai' && row.config !== undefined).at(-1)
+  return target?.config?.providers
+}
+
+// ── 四空格缩进：必须按实际子键缩进插入，不能吞掉其它 provider ──
+const FOUR_SPACE = [
+  '- id: llm-pi-ai',
+  '  config:',
+  '    providers:',
+  '        my-corp-proxy:',
+  '            displayName: 公司内部代理',
+  '            api: openai-completions',
+  '            models:',
+  '                - id: internal-model',
+]
+const fourAdded = applyProviderBlock(FOUR_SPACE, profile, PROVIDER_KEY)
+const fourProviders = providersOf(fourAdded.lines)
+check('四空格缩进：新增成功', fourAdded.action === 'added')
+check('四空格缩进：新块键行按实际子键缩进 8 空格', fourAdded.lines.includes('        radeon-cloud:'))
+check('四空格缩进：原有 provider 仍在且语义未被吞并',
+  fourProviders?.['my-corp-proxy']?.api === 'openai-completions'
+  && fourProviders?.['my-corp-proxy']?.models?.[0]?.id === 'internal-model')
+check('四空格缩进：新 provider 与真源一致', deepEqual(fourProviders?.[PROVIDER_KEY], profile))
+check('四空格缩进：重复合并幂等',
+  applyProviderBlock(fourAdded.lines, profile, PROVIDER_KEY).action === 'unchanged')
+
+// ── providers 子键之间的空行不是块边界 ──
+const WITH_BLANK = [
+  '- id: llm-pi-ai',
+  '  config:',
+  '    providers:',
+  '      my-corp-proxy:',
+  '        api: openai-completions',
+  '',
+  '      zeta:',
+  '        api: openai-completions',
+]
+const blankAdded = applyProviderBlock(WITH_BLANK, profile, PROVIDER_KEY)
+const blankProviders = providersOf(blankAdded.lines)
+check('空行：同级键全部识别', blankAdded.others.join(',') === 'my-corp-proxy,zeta')
+check('空行：新增后三个 provider 都在',
+  deepEqual(Object.keys(blankProviders ?? {}).sort(), ['my-corp-proxy', PROVIDER_KEY, 'zeta'].sort()))
+check('空行：重复合并幂等',
+  applyProviderBlock(blankAdded.lines, profile, PROVIDER_KEY).action === 'unchanged')
+
+const BLANK_WITH_OLD = [
+  '- id: llm-pi-ai',
+  '  config:',
+  '    providers:',
+  '      my-corp-proxy:',
+  '        api: openai-completions',
+  '',
+  '      radeon-cloud:',
+  '        displayName: old',
+]
+const blankUpdated = applyProviderBlock(BLANK_WITH_OLD, profile, PROVIDER_KEY)
+const blankUpdatedProviders = providersOf(blankUpdated.lines)
+check('空行后已有旧定义：就地更新而非再插一个', blankUpdated.action === 'updated')
+check('空行后已有旧定义：旧值被替换且 YAML 仍可解析',
+  deepEqual(blankUpdatedProviders?.[PROVIDER_KEY], profile)
+  && deepEqual(Object.keys(blankUpdatedProviders ?? {}).sort(), ['my-corp-proxy', PROVIDER_KEY].sort()))
+
+// ── CRLF 行尾：匹配时去掉回车，输出行不带回车 ──
+const CRLF_LINES = [
+  '- id: llm-pi-ai',
+  '  config:',
+  '    providers:',
+  '      my-corp-proxy:',
+  '        api: openai-completions',
+  '',
+].join('\r\n').split('\n')
+check('CRLF：listProviderKeys 能读出已有子键', listProviderKeys(CRLF_LINES).join(',') === 'my-corp-proxy')
+const crlfAdded = applyProviderBlock(CRLF_LINES, profile, PROVIDER_KEY)
+check('CRLF：仍能新增而非报告 absent', crlfAdded.action === 'added')
+check('CRLF：合并结果无残留回车且 provider 完整',
+  crlfAdded.lines.every((line) => !line.endsWith('\r'))
+  && deepEqual(providersOf(crlfAdded.lines)?.[PROVIDER_KEY], profile))
+
+// ── 同一文件多条 llm-pi-ai 行：DSH 末条生效，文本编辑也必须改末条 ──
+const DUPLICATE_ROWS = [
+  '- id: llm-pi-ai',
+  '  config:',
+  '    providers:',
+  '      radeon-cloud:',
+  '        displayName: first',
+  '- id: llm-pi-ai',
+  '  config:',
+  '    providers:',
+  '      radeon-cloud:',
+  '        displayName: last',
+]
+const duplicateUpdated = applyProviderBlock(DUPLICATE_ROWS, profile, PROVIDER_KEY)
+const duplicateRows = loadYaml().parse(duplicateUpdated.lines.join('\n'))
+check('重复 llm-pi-ai 行：更新的是最后一条', duplicateUpdated.action === 'updated'
+  && deepEqual(duplicateRows.at(-1)?.config?.providers?.[PROVIDER_KEY], profile))
+check('重复 llm-pi-ai 行：前面的行保持原样',
+  duplicateRows[0]?.config?.providers?.[PROVIDER_KEY]?.displayName === 'first')
+
+// ── 紧邻后续键之前的注释仍属于那个键 ──
+const COMMENTED = [
+  '- id: llm-pi-ai',
+  '  config:',
+  '    providers:',
+  '      # zeta 的说明',
+  '      zeta:',
+  '        api: openai-completions',
+]
+const commentedAdded = applyProviderBlock(COMMENTED, profile, PROVIDER_KEY)
+const commentAt = commentedAdded.lines.indexOf('      # zeta 的说明')
+check('新块插在属于后续键的注释之前',
+  commentedAdded.lines[commentAt + 1] === '      zeta:'
+  && commentedAdded.lines.some((line) => line === `      ${PROVIDER_KEY}:`))
 
 let failed = 0
 for (const [label, ok] of checks) {
