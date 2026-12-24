@@ -37,10 +37,11 @@
         # 因此写入时只新增或覆盖 radeon-cloud 这一个键，用户自行添加的其它 provider 不受影响。
         #
         # 下面的模型列表与 reasoningEfforts 档位表均来自对线上端点的逐项实测。
-        # 模型目录接口不返回档位信息，因此 AMD 新增或下架模型后，
+        # 模型目录接口的 reasoningEfforts 字段不可信（2026-12-24 实测
+        # Muse-Glimmer-1.5-30B 只列 4 档，实际七档全收），因此 AMD 新增或下架模型后，
         # 需重新实测并同步本文件，否则选择器里会出现不生效的档位或已失效的模型。
         #
-        # 最近一次全量实测：2026-12-15（12 个对话模型 × 7 个档位）。
+        # 最近一次全量实测：2026-12-24（13 个对话模型 × 7 个档位）。
 
         # 与 ~/.dsh/.credentials.yaml 中的 ref 名一致；模型设置页按字面名找密钥状态
         apiKeyEnv: RADEON_CLOUD_API_KEY
@@ -51,7 +52,7 @@
         baseURL: https://developer.amd.com.cn/radeon/api/v1
         displayName: Radeon Cloud
 
-        # 默认思考档位。medium 在全部 12 个已收录模型上均被接受。
+        # 默认思考档位。medium 在全部 13 个已收录模型上均被接受。
         reasoning: medium
 
         # Radeon 的思考与答案共用同一个 max_tokens 预算，预算不足时 content
@@ -78,8 +79,8 @@
         # ── 协议兼容开关 ──────────────────────────────────────────────
         compat:
           # ★ 关键：DSH 默认对普通 OpenAI 兼容端点发送 developer 角色。
-          #   2026-12-15 复测时 12 个模型只剩 Qwen3.8-27B 仍拒绝
-          #   （400 Unexpected message role），其余 11 个均已接受；
+          #   2026-12-24 复测时 13 个模型只剩 Qwen3.8-27B 仍拒绝
+          #   （400 Unexpected message role），其余 12 个均已接受；
           #   但只要还有一个拒绝，这个开关就必须保持 false，否则那个模型
           #   一被选中就报错。
           supportsDeveloperRole: false
@@ -92,9 +93,9 @@
           thinkingFormat: openai
 
         # ── 模型目录 ──────────────────────────────────────────────────
-        # 共收录 12 个对话模型。目录接口里另有 Clef、d3、d3-flash 与 OmniVoice：
-        # 前三者的 output_modalities 是 decision、context_length 为 0，OmniVoice 的
-        # 输出是 audio，都不走对话接口，故不收录。
+        # 共收录 13 个对话模型。目录接口里另有 Clef、d3、d3-flash 与 Qwen3-Embedding-8B：
+        # 前三者的 output_modalities 是 decision、context_length 为 0，Qwen3-Embedding-8B 的
+        # 输出是 embedding、context_length 为 0，都不走对话接口，故不收录。
         #
         # 下面的分组按「档位表的形状」而非厂商划分——同一厂商的模型档位未必相同，
         # 按厂商分组会把读者引向错误预期。
@@ -239,11 +240,27 @@
               xhigh: xhigh
               max: max
 
+          # 2026-12-24 新增。目录的 providers[0].reasoningEfforts 只列 low/medium/high/xhigh
+          # 四档，但逐档实测七档全部 200（none/minimal/max 也接受），以实测为准。
+          - id: Muse-Glimmer-1.5-30B
+            name: Muse-Glimmer-1.5-30B
+            contextWindow: 1048576
+            input: [text, image]
+            reasoningEfforts:
+              off: none
+              minimal: minimal
+              low: low
+              medium: medium
+              high: high
+              xhigh: xhigh
+              max: max
+
           # ── 拒绝 minimal 与 low，其余档位全部接受 ──
-          # 2026-12-15 新增。minimal 与 low 稳定返回 400（复测两次确认），
+          # 2026-12-15 新增，2026-12-24 起 id 由 Hy4-flash 改为 Hy4.1-flash（旧名在 aliases）。
+          # minimal 与 low 稳定返回 400（复测两次确认），
           # 不能按「全档」声明，否则用户一选就是硬失败。
-          - id: Hy4-flash
-            name: Hy4-flash
+          - id: Hy4.1-flash
+            name: Hy4.1-flash
             contextWindow: 1048320
             input: [text, image]
             reasoningEfforts:

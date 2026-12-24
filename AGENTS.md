@@ -223,8 +223,9 @@ scripts/           sync-bundle-patch.mjs（生成副本）、apply-to-profile.mj
 
 ### 改动 provider/radeon-cloud.yml 的正确流程
 
-模型的 `reasoningEfforts` 档位表**无法从 API 推断**——模型目录接口只返回 id、
-上下文与模态，不返回档位信息。档位只能逐模型实测：
+模型的 `reasoningEfforts` 档位表**不能从 API 推断**——模型目录接口的
+`reasoningEfforts` 字段不可信（2026-12-24 实测 `Muse-Glimmer-1.5-30B` 只列 4 档，
+实际七档全收），档位只能逐模型实测：
 
 ```bash
 pnpm probe --only Qwen3.8-27B   # 单模型实测
@@ -243,10 +244,10 @@ pnpm probe                        # 全量实测
 `cordis.plugin.patch.yml` 的生成区块**（忘了这一步，装上去的还是旧定义；
 `pnpm test:patch` 会拦住这种漂移）。**不要凭模型名推测档位**——
 哪些模型接受 `none`（能关闭思考）、哪些不接受、哪些根本不返回分离思考，全是实测结论。
-连同一厂商、名字相近的模型也不能互推：`MiniCPM-V-4.7-1B` 只接受 `low/medium/high`，
-而 `MiniCPM-V-4.7-35B-A3B` 与 `MiniCPM5-2B` 接受全档；`Qwen3.8-27B` 只认
+连同一厂商、名字相近的模型也不能互推：`Qwen3.8-27B` 只认
 `none/low/medium/xhigh`，`Qwen3.8-Flash-Next` 与 `Qwen4-35B-A3B` 却接受全档；
-新增的 `Hy4-flash` 拒绝 `minimal` 与 `low`。**档位会随上游部署变化**——
+`Hy4.1-flash` 拒绝 `minimal` 与 `low`，而 `Muse-Glimmer-1.5-30B` 接受全档。
+**档位会随上游部署变化**——
 `MiniCPM5-2B` 曾实测不返回分离思考（据此声明为非推理模型），
 2026-12-15 复测已能返回，于是恢复全档声明。
 
