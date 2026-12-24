@@ -119,7 +119,12 @@ check('工作区的 scripts/radeon-api.sh 是 LF 行尾', !shText.includes('\r\n
  */
 async function usable(cmd, args) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: 30000 }, (err) => resolve(!err))
+    try {
+      execFile(cmd, args, { timeout: 30000 }, (err) => resolve(!err))
+    } catch {
+      // 受限环境可能在 spawn 阶段同步抛 EPERM；按工具不可用处理，让行为层降级跳过。
+      resolve(false)
+    }
   })
 }
 
@@ -137,11 +142,16 @@ const KEY_FROM_FILE = 'rc-from-file'
 const KEY_FROM_ENV = 'rc-env'
 /** 桩服务里模拟的备用条目名。 */
 const EXTRA_REF = 'OTHER_KEY_ENTRY'
+/** 含正则元字符的条目名；未转义的点号会先匹配到 RADEONXCLOUD_API_KEY。 */
+const META_REF = 'RADEON.CLOUD_API_KEY'
+/** 元字符条目名对应的密钥。 */
+const META_KEY = 'rc-meta-dot'
 /** 临时 HOME，用来放模拟的凭据文件。 */
 const tmpHome = path.join(tmpRoot, 'home')
 mkdirSync(tmpHome)
 writeFileSync(path.join(tmpHome, '.credentials.yaml'),
-  DEFAULT_REF + ': ' + KEY_FROM_FILE + '\n' + EXTRA_REF + ': rc-extra\n')
+  DEFAULT_REF + ': ' + KEY_FROM_FILE + '\n' + EXTRA_REF + ': rc-extra\n'
+  + 'RADEONXCLOUD_API_KEY: rc-wrong\n' + META_REF + ': ' + META_KEY + '\n')
 /** 没有目标条目的凭据目录。 */
 const tmpMissingRef = path.join(tmpRoot, 'noref')
 mkdirSync(tmpMissingRef)
@@ -197,19 +207,23 @@ function runHelper(kind, args, env) {
   const cmd = kind === 'ps1' ? 'pwsh' : 'bash'
   const prefix = kind === 'ps1' ? ['-NoProfile', '-File', PS1] : [toPosix(SH)]
   return new Promise((resolve) => {
-    execFile(cmd, [...prefix, ...args], {
-      maxBuffer: 8 * 1024 * 1024,
-      env: {
-        ...process.env,
-        HOME: toPosix(tmpHome),
-        RADEON_BASE: BASE,
-        RADEON_API_KEY: '',
-        DSH_HOME: toPosix(tmpHome),
-        ...env,
-      },
-    }, (err, stdout, stderr) => {
-      resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout, stderr })
-    })
+    try {
+      execFile(cmd, [...prefix, ...args], {
+        maxBuffer: 8 * 1024 * 1024,
+        env: {
+          ...process.env,
+          HOME: toPosix(tmpHome),
+          RADEON_BASE: BASE,
+          RADEON_API_KEY: '',
+          DSH_HOME: toPosix(tmpHome),
+          ...env,
+        },
+      }, (err, stdout, stderr) => {
+        resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout, stderr })
+      })
+    } catch (error) {
+      resolve({ code: 1, stdout: '', stderr: String(error?.message ?? error) })
+    }
   })
 }
 
@@ -285,6 +299,14 @@ const CASES = [
     needsCredFile: true,
     compare: true,
     expect: (r) => jsonOf(r)?.auth === 'Bearer rc-extra',
+  },
+  {
+    name: 'RADEON_KEY_REF 中的正则元字符按字面匹配',
+    args: ['GET', '/models'],
+    env: { DSH_HOME: toPosix(tmpHome), RADEON_KEY_REF: META_REF },
+    needsCredFile: true,
+    compare: true,
+    expect: (r) => jsonOf(r)?.auth === 'Bearer ' + META_KEY,
   },
   {
     name: 'POST 的请求体原样送达，Content-Type 精确为 application/json',

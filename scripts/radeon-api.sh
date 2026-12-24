@@ -44,7 +44,8 @@ EOF
   KEY="$(node -e '
 const fs = require("fs");
 const t = fs.readFileSync(process.argv[1], "utf8");
-const m = t.match(new RegExp("^\\s*" + process.argv[2] + ":\\s*(\\S+)\\s*$", "m"));
+const ref = process.argv[2].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const m = t.match(new RegExp("^\\s*" + ref + ":\\s*(\\S+)\\s*$", "m"));
 if (!m) { console.error("凭据 " + process.argv[2] + " 未设置"); process.exit(1); }
 process.stdout.write(m[1]);
 ' "$CRED_FILE" "$REF")"
