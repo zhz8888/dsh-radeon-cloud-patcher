@@ -46,15 +46,15 @@
       "platform": "web"
     },
     "compatibility": {
-      "dsh": ">=0.2.0-rc.1",
+      "dsh": ">=0.3.0-rc.1",
       "dshReleases": {
-        "0.2.0-rc.2": "compatible"
+        "0.3.0-rc.1": "compatible"
       }
     }
   },
   "engines": {
     "node": ">=22",
-    "dsh": ">=0.2.0-rc.1"
+    "dsh": ">=0.3.0-rc.1"
   },
   "files": [
     "src",
@@ -83,8 +83,8 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.2",
-    "@deepseek-ai/dsh-llm": ">=0.2.0-rc.1",
-    "@deepseek-ai/dsh-llm-pi-ai": ">=0.2.0-rc.1",
-    "@deepseek-ai/dsh-settings": ">=0.2.0-rc.1"
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm-pi-ai": ">=0.3.0-rc.1",
+    "@deepseek-ai/dsh-settings": ">=0.3.0-rc.1"
   }
 }

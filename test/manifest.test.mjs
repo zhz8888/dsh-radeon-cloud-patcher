@@ -8,7 +8,7 @@
  *      `dsh.compatibility.dsh`——必须逐字一致。DSH 的安装闸门**只读 peer**，
  *      另两处是给人看的；不一致会把排查方向带偏。
  *   2. 该范围**无上界**。有上界就得在 DSH 每个大版本上重发一版插件放宽范围，
- *      这正是本次改成 `>=0.2.0-rc.1` 要摆脱的事。
+ *      这正是采用无上界范围要摆脱的事。
  *   3. 清单里指到的文件真实存在，且都被 `files` 白名单覆盖——否则发到 npm 的
  *      包里会缺文件，而本地测试全绿。
  *
@@ -26,7 +26,7 @@ const ROOT = path.resolve(HERE, '..')
 const manifest = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 
 /** 期望的 DSH 兼容范围：有下界、无上界。 */
-const RANGE = '>=0.2.0-rc.1'
+const RANGE = '>=0.3.0-rc.1'
 
 /** 逐项检查结果。 */
 const checks = []
@@ -41,7 +41,7 @@ const check = (label, ok) => checks.push([label, ok])
 const peers = manifest.peerDependencies ?? {}
 const dshPeers = Object.entries(peers).filter(([name]) => name.startsWith('@deepseek-ai/dsh'))
 check('peerDependencies 里声明了 DSH 官方包', dshPeers.length > 0)
-check('每个 @deepseek-ai/dsh* peer 都是无上界的 >=0.2.0-rc.1',
+check('每个 @deepseek-ai/dsh* peer 都是无上界的 >=0.3.0-rc.1',
   dshPeers.every(([, range]) => range === RANGE))
 check('engines.dsh 与 peer 逐字一致', manifest.engines?.dsh === RANGE)
 check('dsh.compatibility.dsh 与 peer 逐字一致', manifest.dsh?.compatibility?.dsh === RANGE)

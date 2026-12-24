@@ -11,7 +11,7 @@
 - 想删供应商只能卸载插件。
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
-![target: DSH](https://img.shields.io/badge/DSH-0.2.x-blue?label=target)
+![target: DSH](https://img.shields.io/badge/DSH-0.3.x-blue?label=target)
 
 ## 快速上手
 
@@ -49,9 +49,9 @@ dsh plugin --profile <profile> add @zhz8888/dsh-radeon-cloud-patcher@<版本>
 
 ### 版本闸门
 
-DSH 兼容范围 **`>=0.2.0-rc.1`，只有下界、没有上界**，三处声明逐字一致（`peerDependencies`、`engines.dsh`、`dsh.compatibility.dsh`）。DSH 安装器读的是 `peerDependencies`：运行时版本低于下界会被**直接拒绝安装**，不会出现「装上了但功能失效」。上界不写，意味着 DSH 升大版本不必重发插件，代价是失去「未来版本被挡住」这层保护——由插件启动时的响亮失败兜底。
+DSH 兼容范围 **`>=0.3.0-rc.1`，只有下界、没有上界**，三处声明逐字一致（`peerDependencies`、`engines.dsh`、`dsh.compatibility.dsh`）。DSH 安装器读的是 `peerDependencies`：运行时版本低于下界会被**直接拒绝安装**，不会出现「装上了但功能失效」。上界不写，意味着 DSH 升大版本不必重发插件，代价是失去「未来版本被挡住」这层保护——由插件启动时的响亮失败兜底。
 
-> 预发布细节：`>=0.2.0-rc.1` 只覆盖 `0.2.0` 这一元组的预发布，`0.2.1-alpha.1` 这类新元组的预发布会卡在 pnpm 那一步（DSH 闸门带 `includePrerelease`，会放行）。真遇到时给该元组补一条范围分支，或加 `--config.strict-peer-dependencies=false`。
+> 预发布细节：`>=0.3.0-rc.1` 只覆盖 `0.3.0` 这一元组的预发布，`0.3.1-alpha.1` 这类新元组的预发布会卡在 pnpm 那一步（DSH 闸门带 `includePrerelease`，会放行）。真遇到时给该元组补一条范围分支，或加 `--config.strict-peer-dependencies=false`。
 
 ## 使用
 
@@ -160,7 +160,7 @@ pnpm install:profile       # 写入（自动备份，冲突时拒绝覆盖，--f
 
 ## 兼容性
 
-- 目标 DSH 版本：`>=0.2.0-rc.1`，无上界（三处声明一致）。
+- 目标 DSH 版本：`>=0.3.0-rc.1`，无上界（三处声明一致）。
 - 收录的模型当前均为 `stability: experimental`，上游接口行为可能变，档位失效时先复测。
 - 仅覆盖 Public Free Model APIs（共享端点）；独占端点的基础 URL 每次实例重启都会变化，不在本项目范围内。
 - 客户端补丁依赖 DSH 的 DOM 结构，改版后可能静默失效。
